@@ -47,6 +47,7 @@ export default function DepositosScreen() {
 
   const [fito, setFito] = useState<Carga<InsumoStock[]>>(CARGANDO)
   const [varios, setVarios] = useState<Carga<InsumoStock[]>>(CARGANDO)
+  const [riego, setRiego] = useState<Carga<InsumoStock[]>>(CARGANDO)
   const [paseros, setPaseros] = useState<Carga<ResumenPasero>>(CARGANDO)
   const [bodega, setBodega] = useState<Carga<ResumenBodega>>(CARGANDO)
   const [alfalfa, setAlfalfa] = useState<Carga<StockAlfalfa[]>>(CARGANDO)
@@ -55,10 +56,18 @@ export default function DepositosScreen() {
   // signal) must not unmount the modal and hide the "ingreso registrado" result.
   const [movimiento, setMovimiento] = useState<{ modo: ModoMovimiento; insumos: InsumoStock[] } | null>(null)
 
+  // The modal picks the tipo itself, so it gets every insumo that loaded (fito, vario, riego).
+  function abrirMovimiento(modo: ModoMovimiento) {
+    const listas = [fito, varios, riego].flatMap((c) => (c.estado === 'ok' ? c.datos : []))
+    if (listas.length === 0) return
+    setMovimiento({ modo, insumos: listas })
+  }
+
   const fetchData = useCallback(async () => {
     await Promise.all([
       cargar(() => getInsumosStock('fitosanitario')).then(setFito),
       cargar(() => getInsumosStock('vario')).then(setVarios),
+      cargar(() => getInsumosStock('riego')).then(setRiego),
       cargar(getResumenPaseros).then(setPaseros),
       cargar(getResumenBodega).then(setBodega),
       cargar(getStockAlfalfa).then(setAlfalfa),
@@ -90,7 +99,7 @@ export default function DepositosScreen() {
             titulo="Fitosanitarios"
             carga={fito}
             vacio="No hay fitosanitarios cargados"
-            onIngreso={() => fito.estado === 'ok' && setMovimiento({ modo: 'ingreso', insumos: fito.datos })}
+            onIngreso={() => abrirMovimiento('ingreso')}
           />
         )}
         {tab === 'varios' && (
@@ -98,8 +107,8 @@ export default function DepositosScreen() {
             titulo="Insumos varios"
             carga={varios}
             vacio="No hay insumos varios cargados"
-            onIngreso={() => varios.estado === 'ok' && setMovimiento({ modo: 'ingreso', insumos: varios.datos })}
-            onEgreso={() => varios.estado === 'ok' && setMovimiento({ modo: 'egreso', insumos: varios.datos })}
+            onIngreso={() => abrirMovimiento('ingreso')}
+            onEgreso={() => abrirMovimiento('egreso')}
           />
         )}
 

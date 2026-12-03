@@ -299,6 +299,17 @@ class RegistroRiego(Base):
         ),
     )
 
+    # Fertirriego rows (several per riego, each with its own start/end). The
+    # legacy fertilizante_nombre/dosis columns above stay for historical data and
+    # old clients. selectin: response schemas read this in async code.
+    fertilizantes: Mapped[list[RiegoFertilizante]] = relationship(
+        "RiegoFertilizante",
+        back_populates="riego",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="RiegoFertilizante.inicio",
+    )
+
     # Cada valvula riega 1 ha y entrega 16,000 L/h => 1.6 mm/h sobre esa ha.
     MM_POR_HORA: float = 1.6
     LITROS_POR_HORA_VALVULA: float = 16_000.0
@@ -425,6 +436,69 @@ class RegistroRiego(Base):
     created_by_user: Mapped[User] = relationship(
         "User", back_populates="registros_riego"
     )
+
+
+class RiegoFertilizante(Base):
+    """One fertilizer injected during a goteo riego (fertirriego).
+
+    `superficie_ha` and `cantidad` are frozen at add time so later edits of the
+    valvula surface never rewrite history. `cantidad` is in the insumo's unit
+    (lt or kg) = dosis_lt_ha x superficie_ha, and is debited from stock through a
+    MovimientoStock linked by `movimientos_stock.riego_fertilizante_id`.
+    """
+
+    __tablename__ = "riego_fertilizantes"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    riego_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("registros_riego.id", ondelete="CASCADE"), nullable=False
+    )
+    insumo_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("insumos.id"), nullable=False
+    )
+    dosis_lt_ha: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    superficie_ha: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    cantidad: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    fin: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_riego_fertilizantes_riego_id", "riego_id"),
+        Index(
+            "uq_riego_fertilizantes_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    riego: Mapped[RegistroRiego] = relationship("RegistroRiego", back_populates="fertilizantes")
+    # selectin: the response schema reads these in async code, where lazy loads fail.
+    insumo: Mapped[Insumo] = relationship("Insumo", lazy="selectin")
+    created_by_user: Mapped[User] = relationship("User", lazy="selectin")
+
+    @property
+    def insumo_nombre(self) -> str:
+        return self.insumo.nombre
+
+    @property
+    def insumo_unidad(self) -> UnidadInsumo:
+        return self.insumo.unidad
+
+    @property
+    def created_by_username(self) -> str | None:
+        return self.created_by_user.username if self.created_by_user else None
+
 
 
 class RegistroFitosanitario(Base):

@@ -109,9 +109,15 @@ export default function RiegoTable({ riegos, isLoading, parcelaNombre, onEdit, o
                     {r.litros_aplicados != null ? `${Number(r.litros_aplicados).toLocaleString('es-AR')} L` : '—'}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap text-gray-600 text-xs">
-                    {r.fertilizante_nombre
-                      ? `${r.fertilizante_nombre} (${r.fertilizante_dosis_lt_ha} L/ha)`
-                      : <span className="text-gray-300">—</span>}
+                    {(r.fertilizantes ?? []).length > 0
+                      ? (r.fertilizantes ?? []).map((f) => (
+                          <div key={f.id}>
+                            {f.insumo_nombre} ({f.dosis_lt_ha} L/ha) · {formatHoraLocal(f.inicio)}{f.fin ? `–${formatHoraLocal(f.fin)}` : ''}
+                          </div>
+                        ))
+                      : r.fertilizante_nombre
+                        ? `${r.fertilizante_nombre} (${r.fertilizante_dosis_lt_ha} L/ha)`
+                        : <span className="text-gray-300">—</span>}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap text-gray-700">{r.responsable}</td>
                   <td className="px-3 py-3">

@@ -168,10 +168,31 @@ export interface RiegoResponse {
   litros_aplicados: number
   fertilizante_nombre: string | null
   fertilizante_dosis_lt_ha: number | null
+  fertilizantes: RiegoFertilizante[]
   responsable: string
   responsable_id: string | null
   created_by: string
   created_at: string
+}
+
+// Fertirriego row (goteo only): one per fertilizer, each with its own Terminar.
+export interface RiegoFertilizante {
+  id: string
+  riego_id: string
+  insumo_id: string
+  insumo_nombre: string
+  insumo_unidad: string
+  dosis_lt_ha: number
+  superficie_ha: number
+  cantidad: number
+  inicio: string
+  fin: string | null
+  created_by_username: string | null
+}
+
+export interface RiegoFertilizanteInput {
+  insumo_id: string
+  dosis_lt_ha: number
 }
 
 export interface RiegoFilter {
@@ -194,6 +215,7 @@ export interface RiegoIniciarInput {
   responsable_id?: string
   fertilizante_nombre?: string
   fertilizante_dosis_lt_ha?: number
+  fertilizantes?: RiegoFertilizanteInput[]
   idempotency_key?: string
 }
 
@@ -210,13 +232,29 @@ export interface RiegoEnCurso {
   responsable: string
   responsable_id: string | null
   fertilizante_nombre: string | null
+  fertilizantes: RiegoFertilizante[]
 }
 
 // ── API calls ─────────────────────────────────────────────────────────────────
 
 // Decimal fields can arrive as strings in JSON: coerce once here.
-function withFactor<T extends { factor_aplicado: number }>(r: T): T {
-  return { ...r, factor_aplicado: Number(r.factor_aplicado) }
+export function parseFertilizante(f: RiegoFertilizante): RiegoFertilizante {
+  return {
+    ...f,
+    dosis_lt_ha: Number(f.dosis_lt_ha),
+    superficie_ha: Number(f.superficie_ha),
+    cantidad: Number(f.cantidad),
+    fin: f.fin ?? null,
+    created_by_username: f.created_by_username ?? null,
+  }
+}
+
+function withFactor<T extends { factor_aplicado: number; fertilizantes?: RiegoFertilizante[] }>(r: T): T {
+  return {
+    ...r,
+    factor_aplicado: Number(r.factor_aplicado),
+    fertilizantes: (r.fertilizantes ?? []).map(parseFertilizante),
+  }
 }
 
 export async function getRiegos(params: RiegoFilter): Promise<RiegoResponse[]> {
@@ -251,6 +289,30 @@ export async function iniciarRiego(data: RiegoIniciarInput): Promise<RiegoEnCurs
 export async function terminarRiego(id: string, fin?: string): Promise<RiegoResponse> {
   const { data: res } = await api.post(`/produccion/riego/${id}/terminar`, fin ? { fin } : {})
   return withFactor(res)
+}
+
+// Fertilizers added during a riego. A fresh idempotency key must be generated
+// per attempt by the caller (newIdempotencyKey) and reused only on retries.
+export async function addRiegoFertilizante(
+  riegoId: string,
+  input: RiegoFertilizanteInput & { idempotency_key?: string },
+): Promise<RiegoFertilizante> {
+  const { data } = await api.post(`/produccion/riego/${riegoId}/fertilizantes`, input)
+  return parseFertilizante(data)
+}
+
+export async function terminarRiegoFertilizante(riegoId: string, id: string): Promise<RiegoFertilizante> {
+  const { data } = await api.post(`/produccion/riego/${riegoId}/fertilizantes/${id}/terminar`)
+  return parseFertilizante(data)
+}
+
+export async function deleteRiegoFertilizante(riegoId: string, id: string): Promise<void> {
+  await api.delete(`/produccion/riego/${riegoId}/fertilizantes/${id}`)
+}
+
+export async function getRiegoFertilizantes(riegoId: string): Promise<RiegoFertilizante[]> {
+  const { data } = await api.get(`/produccion/riego/${riegoId}/fertilizantes`)
+  return (data as RiegoFertilizante[]).map(parseFertilizante)
 }
 
 // Planilla de cumplimiento de riego: parcelas (filas) x meses (columnas). Cada

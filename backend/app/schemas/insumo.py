@@ -11,6 +11,7 @@ class InsumoBase(BaseModel):
     unidad: UnidadInsumo
     tipo: TipoInsumo = TipoInsumo.fitosanitario
     categoria: str | None = None
+    requiere_maquina: bool = False
 
 
 class InsumoCreate(InsumoBase):
@@ -22,6 +23,7 @@ class InsumoUpdate(BaseModel):
     unidad: UnidadInsumo | None = None
     tipo: TipoInsumo | None = None
     categoria: str | None = None
+    requiere_maquina: bool | None = None
     is_active: bool | None = None
 
 
@@ -40,6 +42,7 @@ class MovimientoStockCreate(BaseModel):
     fecha: date
     observacion: str | None = None
     destino: str | None = Field(default=None, max_length=200)
+    maquina_id: str | None = Field(default=None, max_length=36)
     idempotency_key: str | None = Field(default=None, max_length=64)
 
     @field_validator("destino")
@@ -57,9 +60,24 @@ class MovimientoStockResponse(BaseModel):
     fecha: date
     observacion: str | None = None
     destino: str | None = None
+    maquina_id: str | None = None
+    maquina_nombre: str | None = None
     idempotency_key: str | None = None
     registro_fitosanitario_id: str | None = None
     created_by: str
+    created_by_username: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MovimientoStockListItem(MovimientoStockResponse):
+    insumo_nombre: str
+    insumo_unidad: UnidadInsumo
+
+
+class MovimientoStockPage(BaseModel):
+    items: list[MovimientoStockListItem]
+    total: int
+    limit: int
+    offset: int

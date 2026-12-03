@@ -19,12 +19,17 @@ import { enqueue } from '../../lib/offlineQueue'
 import { FormModal } from '../../components/FormModal'
 import { OfflineQueueBanner } from '../../components/OfflineQueueBanner'
 import TrabajadorPicker from '../../components/TrabajadorPicker'
+import FertilizanteFields, { mensajeSinInsumos } from '../../components/FertilizanteFields'
+import AgregarFertilizanteSheet from '../../components/AgregarFertilizanteSheet'
+import {
+  dosisANumero, dosisValida, errorDetalle, getInsumosRiego, terminarFertilizante, type InsumosRiegoResult,
+} from '../../lib/fertirriego'
 import { useAuthStore } from '../../store/authStore'
 import { useFincaStore } from '../../store/fincaStore'
 import { filtrarPorFinca } from '../../lib/finca'
 import { colors, fonts } from '../../lib/theme'
 import type {
-  Parcela, RegistroRiego, RiegoEnCurso, RiegoIniciarPayload, RiegoPayload, Trabajador as TrabajadorDb, ValvulaReal,
+  Parcela, RegistroRiego, RiegoEnCurso, RiegoFertilizante, RiegoIniciarPayload, RiegoPayload, Trabajador as TrabajadorDb, ValvulaReal,
 } from '../../lib/types'
 import {
   calcRiegoTotales, calcMantoResumen, MM_RIEGO_MANTO_DEFAULT, FACTOR_MANTO_SUPERFICIE,
@@ -770,17 +775,23 @@ function StepHorario({
 // ─── Step 3: fertirriego + responsable ────────────────────────────────────────
 
 function StepDetalle({
-  initialConFertirriego, initialProducto, initialDosis, initialResponsable, permitirFertirriego, trabajadoresDb,
-  onNext, onBack,
+  initialConFertirriego, initialProducto, initialDosis, initialFertilizantes, initialResponsable,
+  permitirFertirriego, multiFertilizante, trabajadoresDb, onNext, onBack,
 }: {
   initialConFertirriego: boolean
   initialProducto: string
   initialDosis: string
+  initialFertilizantes: FertilizanteDraft[]
   initialResponsable: string
+  // true for "iniciar ahora": pick several catalog fertilizers instead of free text.
+  multiFertilizante: boolean
   // false for manto: the manto payload carries no fertilizante_* fields.
   permitirFertirriego: boolean
   trabajadoresDb: TrabajadorDb[]
-  onNext: (conFertirriego: boolean, producto: string, dosis: string, responsable: string, responsableId?: string) => void
+  onNext: (
+    conFertirriego: boolean, producto: string, dosis: string, responsable: string, responsableId: string | undefined,
+    fertilizantes: FertilizanteDraft[],
+  ) => void
   onBack: () => void
 }) {
   const [conFertirriegoState, setConFertirriego] = useState(initialConFertirriego)
@@ -789,9 +800,46 @@ function StepDetalle({
   const [dosis, setDosis] = useState(initialDosis)
   const [responsable, setResponsable] = useState(initialResponsable)
   const [responsableId, setResponsableId] = useState<string | undefined>(undefined)
+  const [filas, setFilas] = useState<{ key: string; insumo_id: string; dosis: string }[]>(() => (
+    initialFertilizantes.length > 0
+      ? initialFertilizantes.map((f, i) => ({ key: `f${i}`, insumo_id: f.insumo_id, dosis: f.dosis }))
+      : [{ key: 'f0', insumo_id: '', dosis: '' }]
+  ))
+  const [insumosRes, setInsumosRes] = useState<InsumosRiegoResult | null>(null)
+  const insumos = insumosRes?.ok ? insumosRes.insumos : []
+
+  useEffect(() => {
+    if (!multiFertilizante || !permitirFertirriego) return
+    let vivo = true
+    getInsumosRiego().then((r) => { if (vivo) setInsumosRes(r) })
+    return () => { vivo = false }
+  }, [multiFertilizante, permitirFertirriego])
+
+  function patchFila(key: string, patch: Partial<{ insumo_id: string; dosis: string }>) {
+    setFilas((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f)))
+  }
 
   function handleContinue() {
-    if (conFertirriego && !producto.trim()) {
+    let fertilizantes: FertilizanteDraft[] = []
+    if (conFertirriego && multiFertilizante) {
+      if (filas.some((f) => !f.insumo_id)) {
+        Alert.alert('Falta el fertilizante', 'Elegí el fertilizante de cada fila o quitá las filas vacías.')
+        return
+      }
+      if (filas.some((f) => !dosisValida(f.dosis))) {
+        Alert.alert('Dosis inválida', 'Ingresá una dosis mayor a 0 (L/ha) en cada fertilizante.')
+        return
+      }
+      if (new Set(filas.map((f) => f.insumo_id)).size !== filas.length) {
+        Alert.alert('Fertilizante repetido', 'Cada fertilizante puede estar una sola vez en el inicio. Podés agregar otro después desde el riego en curso.')
+        return
+      }
+      fertilizantes = filas.map((f) => ({
+        insumo_id: f.insumo_id,
+        nombre: insumos.find((i) => i.id === f.insumo_id)?.nombre ?? '',
+        dosis: f.dosis.trim().replace(',', '.'),
+      }))
+    } else if (conFertirriego && !producto.trim()) {
       Alert.alert('Falta el producto', 'Indicá el nombre del fertilizante.')
       return
     }
@@ -799,7 +847,7 @@ function StepDetalle({
       Alert.alert('Falta el responsable', 'Elegí quién realizó el riego de la lista (o agregalo como nuevo).')
       return
     }
-    onNext(conFertirriego, producto.trim(), dosis.trim(), responsable.trim(), responsableId)
+    onNext(conFertirriego, producto.trim(), dosis.trim(), responsable.trim(), responsableId, fertilizantes)
   }
 
   return (
@@ -826,7 +874,44 @@ function StepDetalle({
             </TouchableOpacity>
           </View>
 
-          {conFertirriego && (
+          {conFertirriego && multiFertilizante && (
+            <View style={{ marginTop: 16 }}>
+              {!insumosRes ? (
+                <ActivityIndicator color={colors.cielo} style={{ marginVertical: 16 }} />
+              ) : mensajeSinInsumos(insumosRes) ? (
+                <Text style={styles.fertWarn}>{mensajeSinInsumos(insumosRes)}</Text>
+              ) : (
+                <>
+                  {filas.map((f, idx) => (
+                    <View key={f.key} style={styles.fertFila}>
+                      <FertilizanteFields
+                        insumos={insumos}
+                        insumoId={f.insumo_id}
+                        dosis={f.dosis}
+                        onInsumo={(v) => patchFila(f.key, { insumo_id: v })}
+                        onDosis={(v) => patchFila(f.key, { dosis: v })}
+                      />
+                      {filas.length > 1 && (
+                        <TouchableOpacity onPress={() => setFilas((fs) => fs.filter((x) => x.key !== f.key))}>
+                          <Text style={styles.fertQuitar}>Quitar fertilizante {idx + 1}</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+                  {filas.length < insumos.length && (
+                    <TouchableOpacity
+                      style={styles.secondaryBtn}
+                      onPress={() => setFilas((fs) => [...fs, { key: `f${Date.now()}`, insumo_id: '', dosis: '' }])}
+                    >
+                      <Text style={styles.secondaryBtnText}>+ Otro fertilizante</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
+              )}
+            </View>
+          )}
+
+          {conFertirriego && !multiFertilizante && (
             <View style={{ marginTop: 16 }}>
               <Text style={styles.fieldLabel}>PRODUCTO</Text>
               <TextInput
@@ -887,13 +972,21 @@ interface RiegoDraft {
   conFertirriego: boolean
   producto: string
   dosis: string
+  // "Iniciar ahora" only: catalog fertilizers (retroactive riegos keep the free-text producto).
+  fertilizantes: FertilizanteDraft[]
   responsable: string
   responsable_id?: string
 }
 
+interface FertilizanteDraft {
+  insumo_id: string
+  nombre: string
+  dosis: string
+}
+
 // Fields shared by RiegoDraft and IniciarDraft that decide goteo vs. manto.
 type DraftUbicacion = Pick<
-  RiegoDraft, 'tipo' | 'cabezal' | 'parcela' | 'valvulas' | 'conFertirriego' | 'producto' | 'dosis'
+  RiegoDraft, 'tipo' | 'cabezal' | 'parcela' | 'valvulas' | 'conFertirriego' | 'producto' | 'dosis' | 'fertilizantes'
 >
 
 // Manto counts as ceil(ha) valves at 4x the drip flow; goteo counts the
@@ -907,7 +1000,7 @@ function caudalDraft(d: DraftUbicacion): { nValvulas: number; factor: number } {
 
 // Location part of the POST payload. Manto sends no cabezal/valvula/
 // fertilizante_* at all: the manto contract is parcel + tipo + responsable.
-function ubicacionPayload(d: DraftUbicacion): Pick<
+function ubicacionPayload(d: DraftUbicacion, multi = false): Pick<
   RiegoPayload, 'cabezal' | 'valvula' | 'tipo' | 'fertilizante_nombre' | 'fertilizante_dosis_lt_ha'
 > {
   if (d.tipo === 'manto') return { tipo: 'manto' }
@@ -915,8 +1008,9 @@ function ubicacionPayload(d: DraftUbicacion): Pick<
     cabezal: d.cabezal,
     valvula: d.valvulas.join(','),
     tipo: 'goteo',
-    fertilizante_nombre: d.conFertirriego && d.producto ? d.producto : undefined,
-    fertilizante_dosis_lt_ha: d.conFertirriego && d.dosis ? Number(d.dosis) : undefined,
+    // multi (iniciar): fertilizers go in `fertilizantes`, never the legacy single fields.
+    fertilizante_nombre: !multi && d.conFertirriego && d.producto ? d.producto : undefined,
+    fertilizante_dosis_lt_ha: !multi && d.conFertirriego && d.dosis ? Number(d.dosis) : undefined,
   }
 }
 
@@ -935,8 +1029,16 @@ function ubicacionRows(d: DraftUbicacion): { label: string; value: string }[] {
   ]
 }
 
-function fertirriegoRows(d: DraftUbicacion): { label: string; value: string }[] {
+function fertirriegoRows(d: DraftUbicacion, multi = false): { label: string; value: string }[] {
   if (d.tipo === 'manto') return []
+  if (multi) {
+    return [{
+      label: 'Fertiriego',
+      value: d.conFertirriego && d.fertilizantes.length > 0
+        ? d.fertilizantes.map((f) => `${f.nombre} (${f.dosis} L/ha)`).join(', ')
+        : 'Sin fertiriego',
+    }]
+  }
   return [{
     label: 'Fertiriego',
     value: d.conFertirriego && d.producto ? `${d.producto} (${d.dosis || '0'} L/ha)` : 'Sin fertiriego',
@@ -1072,6 +1174,8 @@ interface IniciarDraft {
   conFertirriego: boolean
   producto: string
   dosis: string
+  // "Iniciar ahora" only: catalog fertilizers (retroactive riegos keep the free-text producto).
+  fertilizantes: FertilizanteDraft[]
   responsable: string
   responsable_id?: string
 }
@@ -1094,7 +1198,10 @@ function StepIniciarConfirmar({
       setLoading(true)
       const payload: RiegoIniciarPayload = {
         parcela_id: draft.parcela.id,
-        ...ubicacionPayload(draft),
+        ...ubicacionPayload(draft, true),
+        fertilizantes: draft.tipo !== 'manto' && draft.conFertirriego && draft.fertilizantes.length > 0
+          ? draft.fertilizantes.map((f) => ({ insumo_id: f.insumo_id, dosis_lt_ha: dosisANumero(f.dosis) }))
+          : undefined,
         responsable: draft.responsable,
         responsable_id: draft.responsable_id,
         idempotency_key: idempotencyKeyRef.current,
@@ -1112,7 +1219,7 @@ function StepIniciarConfirmar({
 
   const rows: { label: string; value: string }[] = [
     ...ubicacionRows(draft),
-    ...fertirriegoRows(draft),
+    ...fertirriegoRows(draft, true),
     { label: 'Responsable', value: draft.responsable },
   ]
 
@@ -1174,6 +1281,14 @@ function formatTranscurrido(horas: number): string {
   return `${h}h ${m.toString().padStart(2, '0')}m`
 }
 
+function formatHora(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('es-AR', {
+      timeZone: TZ_ARGENTINA, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    })
+  } catch { return '—' }
+}
+
 function mantoLabel(nValvulas: number): string {
   return `Manto · ${nValvulas} válv.`
 }
@@ -1185,6 +1300,7 @@ function valvulasLabel(valvula: string | null): string {
 
 function RecentRiegos({
   riegos, parcelas, refreshing, onRefresh, riegosEnCurso, onTerminar, terminandoId,
+  onAgregarFert, onTerminarFert, terminandoFertId,
 }: {
   riegos: RegistroRiego[]
   parcelas: Parcela[]
@@ -1193,6 +1309,9 @@ function RecentRiegos({
   riegosEnCurso: RiegoEnCurso[]
   onTerminar: (r: RiegoEnCurso, horas: number, litros: number | null) => void
   terminandoId: string | null
+  onAgregarFert: (r: RiegoEnCurso) => void
+  onTerminarFert: (r: RiegoEnCurso, f: RiegoFertilizante) => void
+  terminandoFertId: string | null
 }) {
   const [tab, setTab] = useState<'curso' | 'realizados'>('curso')
 
@@ -1252,6 +1371,38 @@ function RecentRiegos({
                     {formatTranscurrido(totales.horas)}
                   </Text>
                   <Text style={styles.riegoResp}>{r.responsable}</Text>
+                  {r.tipo !== 'manto' && (
+                    <View style={styles.fertBox}>
+                      {(r.fertilizantes ?? []).map((f) => (
+                        <View key={f.id} style={styles.fertItem}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.fertNombre}>{f.insumo_nombre}</Text>
+                            <Text style={styles.fertDetalle}>
+                              {f.dosis_lt_ha.toLocaleString('es-AR')} L/ha · desde {formatHora(f.inicio)}
+                              {f.fin ? ` hasta ${formatHora(f.fin)}` : ''}
+                            </Text>
+                          </View>
+                          {f.fin ? (
+                            <Text style={styles.fertTerminado}>Terminado</Text>
+                          ) : (
+                            <TouchableOpacity
+                              style={styles.fertTerminarBtn}
+                              onPress={() => onTerminarFert(r, f)}
+                              disabled={terminandoFertId === f.id}
+                            >
+                              <Text style={styles.fertTerminarText}>Terminar</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      ))}
+                      {(r.fertilizantes ?? []).length === 0 && r.fertilizante_nombre && (
+                        <Text style={styles.fertDetalle}>Fertiriego: {r.fertilizante_nombre}</Text>
+                      )}
+                      <TouchableOpacity style={styles.fertAddBtn} onPress={() => onAgregarFert(r)}>
+                        <Text style={styles.fertAddText}>+ Agregar fertilizante</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </View>
                 <TouchableOpacity
                   style={styles.terminarBtn}
@@ -1323,7 +1474,7 @@ type Modo = 'retroactivo' | 'iniciar'
 const emptyDraft: RiegoDraft = {
   cabezal: '', parcela: null as unknown as Parcela, valvulas: [], tipo: 'goteo',
   fechaInicio: isoToday(), horaInicio: '', fechaFin: isoToday(), horaFin: '',
-  conFertirriego: false, producto: '', dosis: '', responsable: '',
+  conFertirriego: false, producto: '', dosis: '', fertilizantes: [], responsable: '',
 }
 
 export default function RiegoScreen() {
@@ -1338,6 +1489,8 @@ export default function RiegoScreen() {
   const [riegos, setRiegos] = useState<RegistroRiego[]>([])
   const [riegosEnCurso, setRiegosEnCurso] = useState<RiegoEnCurso[]>([])
   const [terminandoId, setTerminandoId] = useState<string | null>(null)
+  const [terminandoFertId, setTerminandoFertId] = useState<string | null>(null)
+  const [fertRiego, setFertRiego] = useState<RiegoEnCurso | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [draft, setDraft] = useState<RiegoDraft>(emptyDraft)
   const [toast, setToast] = useState<string | null>(null)
@@ -1464,6 +1617,43 @@ export default function RiegoScreen() {
     )
   }
 
+  function handleTerminarFert(r: RiegoEnCurso, f: RiegoFertilizante) {
+    Alert.alert(
+      'Terminar fertilizante',
+      `Se cierra ${f.insumo_nombre} en este riego. El riego sigue en curso. ¿Confirmás?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Terminar', style: 'default',
+          onPress: async () => {
+            if (terminandoFertId) return
+            setTerminandoFertId(f.id)
+            try {
+              await terminarFertilizante(r.id, f.id)
+              await loadRiegosEnCurso()
+              setToast('Fertilizante terminado ✓')
+            } catch (e: unknown) {
+              // The write may have landed without the response: re-check before alarming.
+              const cerrado = await getRiegosEnCurso()
+                .then((lista) => lista.find((x) => x.id === r.id)?.fertilizantes?.find((x) => x.id === f.id)?.fin != null)
+                .catch(() => false)
+              if (cerrado) {
+                await loadRiegosEnCurso()
+                setToast('Fertilizante terminado ✓')
+              } else if (!(e as { response?: unknown })?.response) {
+                Alert.alert('Sin conexión', 'No se pudo terminar el fertilizante sin señal. Probá de nuevo cuando vuelva.')
+              } else {
+                Alert.alert('Error', errorDetalle(e, 'No se pudo terminar el fertilizante.'))
+              }
+            } finally {
+              setTerminandoFertId(null)
+            }
+          },
+        },
+      ],
+    )
+  }
+
   function startWizard() {
     setDraft({ ...emptyDraft, responsable: user?.full_name ?? '' })
     setModo('retroactivo')
@@ -1479,7 +1669,7 @@ export default function RiegoScreen() {
     setDraft((d) => (d.tipo === tipo ? d : {
       ...d, tipo,
       cabezal: '', parcela: emptyDraft.parcela, valvulas: [],
-      conFertirriego: false, producto: '', dosis: '',
+      conFertirriego: false, producto: '', dosis: '', fertilizantes: [],
     }))
     setStep(tipo === 'manto' ? 'parcela_manto' : 'ubicacion')
   }
@@ -1534,7 +1724,7 @@ export default function RiegoScreen() {
         onNext={(parcela) => {
           setDraft((d) => ({
             ...d, parcela, tipo: 'manto', cabezal: '', valvulas: [],
-            conFertirriego: false, producto: '', dosis: '',
+            conFertirriego: false, producto: '', dosis: '', fertilizantes: [],
           }))
           setStep('modo')
         }}
@@ -1569,11 +1759,13 @@ export default function RiegoScreen() {
         initialConFertirriego={draft.conFertirriego}
         initialProducto={draft.producto}
         initialDosis={draft.dosis}
+        initialFertilizantes={draft.fertilizantes}
+        multiFertilizante={modo === 'iniciar'}
         initialResponsable={draft.responsable}
         permitirFertirriego={draft.tipo !== 'manto'}
         trabajadoresDb={trabajadoresDb}
-        onNext={(conFertirriego, producto, dosis, responsable, responsable_id) => {
-          setDraft((d) => ({ ...d, conFertirriego, producto, dosis, responsable, responsable_id }))
+        onNext={(conFertirriego, producto, dosis, responsable, responsable_id, fertilizantes) => {
+          setDraft((d) => ({ ...d, conFertirriego, producto, dosis, fertilizantes, responsable, responsable_id }))
           setStep(modo === 'iniciar' ? 'iniciar_confirmar' : 'confirmar')
         }}
         onBack={() => setStep(modo === 'iniciar' ? 'modo' : 'horario')}
@@ -1624,6 +1816,17 @@ export default function RiegoScreen() {
         riegosEnCurso={riegosEnCurso}
         onTerminar={handleTerminar}
         terminandoId={terminandoId}
+        onAgregarFert={setFertRiego}
+        onTerminarFert={handleTerminarFert}
+        terminandoFertId={terminandoFertId}
+      />
+      <AgregarFertilizanteSheet
+        riegoId={fertRiego?.id ?? null}
+        titulo={fertRiego
+          ? `Cabezal ${fertRiego.cabezal ?? '—'} - ${parcelas.find((p) => p.id === fertRiego.parcela_id)?.nombre ?? '—'} - ${valvulasLabel(fertRiego.valvula)}`
+          : ''}
+        onClose={() => setFertRiego(null)}
+        onAdded={() => { setFertRiego(null); loadRiegosEnCurso(); setToast('Fertilizante agregado ✓') }}
       />
 
       <FormModal title="Nuevo riego" onBack={atras} color={colors.cielo}>{wizard}</FormModal>
@@ -1814,6 +2017,22 @@ const styles = StyleSheet.create({
     paddingVertical: 10, paddingHorizontal: 14, flexShrink: 0,
   },
   terminarBtnText: { color: colors.blanco, fontSize: 13, fontWeight: '700' },
+  fertBox: { marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.hueso, gap: 6 },
+  fertItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fertNombre: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  fertDetalle: { fontSize: 12, color: colors.ink60 },
+  fertTerminado: { fontSize: 12, fontWeight: '700', color: colors.ink60 },
+  fertTerminarBtn: {
+    borderRadius: 8, borderWidth: 1.5, borderColor: colors.cielo,
+    paddingVertical: 6, paddingHorizontal: 10, flexShrink: 0,
+  },
+  fertTerminarText: { color: colors.cielo, fontSize: 12, fontWeight: '700' },
+  fertAddBtn: { alignSelf: 'flex-start', paddingVertical: 6 },
+  fertAddText: { color: colors.cielo, fontSize: 13, fontWeight: '700' },
+  // start form: fertilizer rows
+  fertFila: { marginBottom: 8 },
+  fertQuitar: { color: colors.ink60, fontSize: 13, fontWeight: '600', marginBottom: 12 },
+  fertWarn: { fontSize: 14, color: colors.ink60, lineHeight: 20 },
 
   // toast
   toast: {

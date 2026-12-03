@@ -243,7 +243,23 @@ export interface RiegoIniciarPayload {
   responsable_id?: string
   fertilizante_nombre?: string
   fertilizante_dosis_lt_ha?: number
+  // New contract: several fertilizers from the insumo catalog (tipo riego).
+  fertilizantes?: { insumo_id: string; dosis_lt_ha: number }[]
   idempotency_key?: string
+}
+
+export interface RiegoFertilizante {
+  id: string
+  riego_id: string
+  insumo_id: string
+  insumo_nombre: string
+  insumo_unidad: string
+  dosis_lt_ha: number
+  superficie_ha: number
+  cantidad: number
+  inicio: string
+  fin: string | null
+  created_by_username: string | null
 }
 
 export interface RiegoEnCurso {
@@ -259,6 +275,7 @@ export interface RiegoEnCurso {
   responsable: string
   responsable_id: string | null
   fertilizante_nombre: string | null
+  fertilizantes?: RiegoFertilizante[]
 }
 
 export interface CicloFenologico {

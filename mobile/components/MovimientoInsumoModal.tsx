@@ -2,7 +2,7 @@
 // Requiere conexión. El servidor repite el movimiento original si llega la misma
 // idempotency key: la clave se ata al contenido enviado (igual que AlfalfaModal), así un
 // reintento idéntico no suma ni resta dos veces y una corrección usa una clave nueva.
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput, Modal, ActivityIndicator, StyleSheet,
 } from 'react-native'
@@ -12,11 +12,27 @@ import { newIdempotencyKey } from '../lib/idempotency'
 import SelectField, { type SelectOption } from './SelectField'
 import { hoyISO, fmtFecha, fmtKg, errorDetail } from '../lib/altaProduccion'
 import { fechaValida } from '../lib/fecha'
+import { useAuthStore } from '../store/authStore'
+import { useFincaStore } from '../store/fincaStore'
+import { TIPO_MAQUINA_LABELS, type MaquinaResponse } from '../lib/maquinaria'
+import { alcanceMaquinaria, fetchFlota, readFlotaCache } from '../lib/maquinariaUi'
 import {
-  cantidadInsumoValida, cantidadInsumoToString, registrarMovimientoInsumo, type InsumoStock,
+  cantidadInsumoValida, cantidadInsumoToString, registrarMovimientoInsumo,
+  type InsumoStock, type TipoInsumoDeposito,
 } from '../lib/depositos'
 
 export type ModoMovimiento = 'ingreso' | 'egreso'
+
+const TIPO_LABELS: Record<TipoInsumoDeposito, string> = {
+  fitosanitario: 'Fitosanitario',
+  vario: 'Vario',
+  riego: 'Riego',
+}
+// Fitosanitarios leave stock through an aplicación; the backend rejects a manual egreso.
+const TIPOS_INGRESO: TipoInsumoDeposito[] = ['fitosanitario', 'vario', 'riego']
+const TIPOS_EGRESO: TipoInsumoDeposito[] = ['vario', 'riego']
+
+const maquinaLabel = (m: MaquinaResponse) => `${TIPO_MAQUINA_LABELS[m.tipo]} ${m.marca} ${m.modelo}`.trim()
 
 interface Props {
   modo: ModoMovimiento
@@ -33,7 +49,12 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
   const sentPayloadRef = useRef<string | null>(null)
 
   const [paso, setPaso] = useState<'form' | 'confirmar'>('form')
+  const [tipoInsumo, setTipoInsumo] = useState<TipoInsumoDeposito | ''>('')
   const [insumoId, setInsumoId] = useState('')
+  const [maquinaId, setMaquinaId] = useState('')
+  const [maquinas, setMaquinas] = useState<MaquinaResponse[]>([])
+  const [cargandoMaquinas, setCargandoMaquinas] = useState(false)
+  const [errorMaquinas, setErrorMaquinas] = useState(false)
   const [cantidad, setCantidad] = useState('')
   const [fecha, setFecha] = useState(hoyISO())
   const [destino, setDestino] = useState('')
@@ -42,8 +63,54 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
   const [error, setError] = useState<string | null>(null)
   const [guardado, setGuardado] = useState(false)
 
-  const insumo = insumos.find((i) => i.id === insumoId) ?? null
-  const opts: SelectOption[] = insumos.map((i) => ({
+  const role = useAuthStore((s) => s.user?.role)
+  const fincaKey = useFincaStore((s) => s.active.key)
+
+  const tiposOpts: SelectOption[] = (esEgreso ? TIPOS_EGRESO : TIPOS_INGRESO).map((t) => ({
+    value: t,
+    label: TIPO_LABELS[t],
+  }))
+  const insumosDelTipo = useMemo(
+    () => (tipoInsumo ? insumos.filter((i) => i.tipo === tipoInsumo) : []),
+    [insumos, tipoInsumo],
+  )
+  const insumo = insumosDelTipo.find((i) => i.id === insumoId) ?? null
+  const usaMaquina = esEgreso && !!insumo?.requiere_maquina
+  const maquina = maquinas.find((m) => m.id === maquinaId) ?? null
+  const maquinaOpts: SelectOption[] = maquinas.map((m) => ({
+    value: m.id,
+    label: `${TIPO_MAQUINA_LABELS[m.tipo]} · ${m.marca} ${m.modelo}`.trim(),
+    sub: m.patente_serie ?? undefined,
+  }))
+
+  // Machines are loaded only when the chosen insumo needs one (cache first, then network).
+  useEffect(() => {
+    if (!usaMaquina) return
+    let cancelled = false
+    const alcance = alcanceMaquinaria(role, fincaKey)
+    setCargandoMaquinas(true)
+    setErrorMaquinas(false)
+    ;(async () => {
+      const cache = await readFlotaCache(alcance).catch(() => null)
+      if (!cancelled && cache) setMaquinas(cache.filter((m) => m.is_active))
+      try {
+        const fresh = await fetchFlota(alcance)
+        if (!cancelled) setMaquinas(fresh.filter((m) => m.is_active))
+      } catch {
+        if (!cancelled && !cache) setErrorMaquinas(true)
+      } finally {
+        if (!cancelled) setCargandoMaquinas(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [usaMaquina, role, fincaKey])
+
+  function cambiarTipo(v: string) {
+    setTipoInsumo(v as TipoInsumoDeposito)
+    setInsumoId('')
+    setMaquinaId('')
+  }
+  const opts: SelectOption[] = insumosDelTipo.map((i) => ({
     value: i.id,
     label: i.nombre,
     sub: `Stock: ${fmtKg(i.stock_actual)} ${i.unidad}`,
@@ -54,12 +121,14 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
 
   function avanzar() {
     setError(null)
+    if (!tipoInsumo) return setError('Elegí el tipo de insumo')
     if (!insumo) return setError('Elegí el insumo')
     if (!cantidadInsumoValida(cantidad)) {
       return setError('Ingresá una cantidad mayor a cero, con hasta 2 decimales')
     }
     if (!fechaValida(fecha.trim())) return setError('La fecha no es válida (formato AAAA-MM-DD)')
-    if (esEgreso && destino.trim() === '') return setError('Indicá dónde se usó (máquina, tractor o parcela)')
+    if (usaMaquina && !maquina) return setError('Elegí la máquina que usó el insumo')
+    if (esEgreso && !usaMaquina && destino.trim() === '') return setError('Indicá dónde se usó (máquina, tractor o parcela)')
     setPaso('confirmar')
   }
 
@@ -74,7 +143,8 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
         cantidad,
         fecha: fecha.trim(),
         observacion: obs,
-        destino: esEgreso ? destino : undefined,
+        destino: esEgreso && !usaMaquina ? destino : undefined,
+        maquinaId: usaMaquina ? maquina?.id : undefined,
       }
       const json = JSON.stringify({ insumoId: insumo.id, ...payload })
       if (sentPayloadRef.current !== null && sentPayloadRef.current !== json) {
@@ -121,6 +191,9 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
               <Text style={styles.okMeta}>
                 {insumo.nombre}: {esEgreso ? '−' : '+'}{cantidadInsumoToString(cantidad)} {insumo.unidad} · {fmtFecha(fecha.trim())}
               </Text>
+              {usaMaquina && maquina && (
+                <Text style={styles.okMeta}>Máquina: {maquinaLabel(maquina)}</Text>
+              )}
             </View>
             <TouchableOpacity style={styles.saveBtn} onPress={onClose} activeOpacity={0.85}>
               <Text style={styles.saveBtnText}>Cerrar</Text>
@@ -129,13 +202,23 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
         ) : paso === 'form' ? (
           <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
             <SelectField
-              label="Insumo *"
-              value={insumoId}
-              options={opts}
-              placeholder={esEgreso ? '¿Qué se usó?' : '¿Qué ingresó?'}
-              emptyText="No hay insumos de este tipo"
-              onChange={setInsumoId}
+              label="Tipo de insumo *"
+              value={tipoInsumo}
+              options={tiposOpts}
+              placeholder="Elegí el tipo"
+              onChange={cambiarTipo}
             />
+
+            {tipoInsumo !== '' && (
+              <SelectField
+                label="Insumo *"
+                value={insumoId}
+                options={opts}
+                placeholder={esEgreso ? '¿Qué se usó?' : '¿Qué ingresó?'}
+                emptyText="No hay insumos de este tipo"
+                onChange={(v) => { setInsumoId(v); setMaquinaId('') }}
+              />
+            )}
 
             <Text style={styles.fieldLabel}>CANTIDAD{insumo ? ` (${insumo.unidad})` : ''} *</Text>
             <TextInput
@@ -159,7 +242,28 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
               keyboardType="numbers-and-punctuation"
             />
 
-            {esEgreso && (
+            {usaMaquina && (
+              <>
+                <SelectField
+                  label="Máquina *"
+                  value={maquinaId}
+                  options={maquinaOpts}
+                  placeholder={cargandoMaquinas && maquinas.length === 0 ? 'Cargando máquinas…' : 'Elegí la máquina'}
+                  onChange={setMaquinaId}
+                />
+                {!cargandoMaquinas && maquinas.length === 0 && (
+                  <View style={styles.avisoBox}>
+                    <Text style={styles.avisoText}>
+                      {errorMaquinas
+                        ? 'No se pudieron cargar las máquinas. Revisá la conexión y volvé a abrir esta pantalla.'
+                        : 'No hay máquinas activas cargadas. Este insumo exige indicar la máquina: pedile a un gerencial que cargue la flota en Maquinaria.'}
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
+
+            {esEgreso && !usaMaquina && (
               <>
                 <Text style={styles.fieldLabel}>¿DÓNDE SE USÓ? *</Text>
                 <TextInput
@@ -201,7 +305,8 @@ export default function MovimientoInsumoModal({ modo, insumos, onClose, onSaved 
                     ? `Se restan ${cantidadInsumoToString(cantidad)} ${insumo.unidad} de ${fmtKg(insumo.stock_actual)} ${insumo.unidad}; quedan ${fmtKg(quedan)} ${insumo.unidad}`
                     : `Se suman ${cantidadInsumoToString(cantidad)} ${insumo.unidad} a ${fmtKg(insumo.stock_actual)} ${insumo.unidad} de stock`}
                 </Text>
-                {esEgreso && <Text style={styles.resumenRow}>Dónde se usó: {destino.trim()}</Text>}
+                {usaMaquina && maquina && <Text style={styles.resumenRow}>Máquina: {maquinaLabel(maquina)}</Text>}
+                {esEgreso && !usaMaquina && <Text style={styles.resumenRow}>Dónde se usó: {destino.trim()}</Text>}
                 {obs.trim() !== '' && <Text style={styles.resumenObs}>{obs.trim()}</Text>}
               </View>
             )}

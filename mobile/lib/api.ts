@@ -116,6 +116,7 @@ export async function deleteCosecha(id: string): Promise<void> {
 // ─── Riego en curso ───────────────────────────────────────────────────────────
 
 import type { RiegoEnCurso, RiegoIniciarPayload, ValvulaReal } from './types'
+import type { RiegoFertilizante } from './types'
 
 // Decimal fields can arrive as strings in JSON: coerce factor_aplicado once
 // here so the on-screen chronometer can multiply with it safely.
@@ -123,9 +124,27 @@ export function withFactor<T extends { factor_aplicado: number }>(r: T): T {
   return { ...r, factor_aplicado: Number(r.factor_aplicado) }
 }
 
+// Decimals (dosis, superficie, cantidad) arrive as strings.
+export function parseFertilizante(f: RiegoFertilizante): RiegoFertilizante {
+  return {
+    ...f,
+    dosis_lt_ha: Number(f.dosis_lt_ha),
+    superficie_ha: Number(f.superficie_ha),
+    cantidad: Number(f.cantidad),
+  }
+}
+
+export function parseFertilizantes(list: RiegoFertilizante[] | undefined | null): RiegoFertilizante[] {
+  return (list ?? []).map(parseFertilizante)
+}
+
+function parseRiegoEnCurso(r: RiegoEnCurso): RiegoEnCurso {
+  return { ...withFactor(r), fertilizantes: parseFertilizantes(r.fertilizantes) }
+}
+
 export async function getRiegosEnCurso(): Promise<RiegoEnCurso[]> {
   const { data } = await api.get<RiegoEnCurso[]>('/produccion/riego/en-curso')
-  return data.map(withFactor)
+  return data.map(parseRiegoEnCurso)
 }
 
 // Catálogo real de válvulas (nombre físico del GeoJSON, ej. "21", "SU1") —
@@ -139,7 +158,7 @@ export async function getValvulasReales(): Promise<ValvulaReal[]> {
 
 export async function iniciarRiego(payload: RiegoIniciarPayload): Promise<RiegoEnCurso> {
   const { data } = await api.post<RiegoEnCurso>('/produccion/riego/iniciar', payload)
-  return withFactor(data)
+  return parseRiegoEnCurso(data)
 }
 
 export async function terminarRiego(id: string): Promise<void> {
