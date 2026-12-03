@@ -408,8 +408,8 @@ export default function InicioScreen() {
     setInsumosError(null)
     setCargandoInsumos(modo)
     try {
-      // Manual egreso is only for insumos varios; fitosanitarios leave by aplicación.
-      const insumos = await getInsumosPorTipos(modo === 'ingreso' ? ['fitosanitario', 'vario'] : ['vario'])
+      // The modal filters by the tipo the user picks (and hides fitosanitario for egreso).
+      const insumos = await getInsumosPorTipos(['fitosanitario', 'vario', 'riego'])
       setMovimiento({ modo, insumos })
     } catch {
       setInsumosError('No se pudieron cargar los insumos')

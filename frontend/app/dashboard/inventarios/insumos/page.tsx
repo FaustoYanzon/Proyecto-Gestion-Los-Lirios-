@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Pencil, PackagePlus, RotateCcw, Trash2, X, Loader2, Download, AlertTriangle } from 'lucide-react'
+import { Plus, Pencil, PackagePlus, PackageMinus, History, RotateCcw, Trash2, X, Loader2, Download, AlertTriangle } from 'lucide-react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -10,11 +10,12 @@ import {
   getInsumos,
   createInsumo,
   updateInsumo,
-  registrarMovimiento,
   type InsumoResponse,
   type UnidadInsumo,
   type TipoInsumo,
 } from '@/lib/api/insumos'
+import MovimientoInsumoForm from '@/components/inventarios/MovimientoInsumoForm'
+import HistorialMovimientos from '@/components/inventarios/HistorialMovimientos'
 import { getNecesidadStock } from '@/lib/api/planFitosanitario'
 import { useAuthStore } from '@/store/authStore'
 import { useCampanaAnio, buildCampanas, campanaToAnio } from '@/store/contextStore'
@@ -64,22 +65,15 @@ const schema = z.object({
   unidad: z.enum(UNIDAD_VALUES as [UnidadInsumo, ...UnidadInsumo[]]),
   tipo: z.enum(TIPO_VALUES as [TipoInsumo, ...TipoInsumo[]]),
   categoria: z.string().optional(),
+  requiere_maquina: z.boolean(),
   stock_actual: z.coerce.number().min(0, 'Mínimo 0').optional(),
 })
 
 type FormData = z.infer<typeof schema>
 
-const movimientoSchema = z.object({
-  cantidad: z.coerce.number().positive('Debe ser mayor a 0'),
-  fecha: z.string().min(1, 'Requerido'),
-  observacion: z.string().optional(),
-})
-
-type MovimientoFormData = z.infer<typeof movimientoSchema>
-
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   const handleKey = useCallback((e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }, [onClose])
   useEffect(() => {
     document.addEventListener('keydown', handleKey)
@@ -92,7 +86,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
+      <div className={`bg-white rounded-xl shadow-xl w-full max-h-[90vh] overflow-y-auto ${wide ? 'max-w-4xl' : 'max-w-md'}`}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
           <h2 className="text-base font-semibold text-gray-900">{title}</h2>
           <button onClick={onClose} className="p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors">
@@ -125,21 +119,22 @@ function InsumoForm({
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<FormData>({
     resolver: zodResolver(schema) as Resolver<FormData>,
     defaultValues: isEdit
-      ? { nombre: insumo.nombre, unidad: insumo.unidad, tipo: insumo.tipo, categoria: insumo.categoria ?? '' }
-      : { nombre: '', unidad: 'lt', tipo: defaultTipo, categoria: '', stock_actual: 0 },
+      ? { nombre: insumo.nombre, unidad: insumo.unidad, tipo: insumo.tipo, categoria: insumo.categoria ?? '', requiere_maquina: insumo.requiere_maquina }
+      : { nombre: '', unidad: 'lt', tipo: defaultTipo, categoria: '', requiere_maquina: false, stock_actual: 0 },
   })
 
   async function onSubmit(data: FormData) {
     try {
       setSubmitError(null)
       if (isEdit) {
-        await updateInsumo(insumo.id, { nombre: data.nombre, unidad: data.unidad, tipo: data.tipo, categoria: data.categoria || undefined })
+        await updateInsumo(insumo.id, { nombre: data.nombre, unidad: data.unidad, tipo: data.tipo, categoria: data.categoria || undefined, requiere_maquina: data.requiere_maquina })
       } else {
         await createInsumo({
           nombre: data.nombre,
           unidad: data.unidad,
           tipo: data.tipo,
           categoria: data.categoria || undefined,
+          requiere_maquina: data.requiere_maquina,
           stock_actual: data.stock_actual ?? 0,
         })
       }
@@ -191,6 +186,14 @@ function InsumoForm({
         <input type="text" {...register('categoria')} className={field} placeholder="Ej: OIDIO, NUTR, HERBICIDA..." />
       </div>
 
+      <label className="flex items-start gap-2 cursor-pointer">
+        <input type="checkbox" {...register('requiere_maquina')} className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-[#7a1f2c]" />
+        <span className="text-sm text-gray-700">
+          Requiere máquina
+          <span className="block text-xs text-gray-500">Al retirarlo se debe elegir la máquina (combustible, aceite de motor, etc.).</span>
+        </span>
+      </label>
+
       {submitError && (
         <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">{submitError}</p>
       )}
@@ -216,82 +219,19 @@ function InsumoForm({
   )
 }
 
-// ── Reposición form ───────────────────────────────────────────────────────────
-
-const today = new Date().toISOString().split('T')[0]
-
-function ReposicionForm({ insumo, onSuccess, onCancel }: { insumo: InsumoResponse; onSuccess: () => void; onCancel: () => void }) {
-  const queryClient = useQueryClient()
-  const [submitError, setSubmitError] = useState<string | null>(null)
-
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<MovimientoFormData>({
-    resolver: zodResolver(movimientoSchema) as Resolver<MovimientoFormData>,
-    defaultValues: { fecha: today, observacion: '' },
-  })
-
-  async function onSubmit(data: MovimientoFormData) {
-    try {
-      setSubmitError(null)
-      await registrarMovimiento(insumo.id, { tipo: 'ingreso', cantidad: data.cantidad, fecha: data.fecha, observacion: data.observacion || undefined })
-      queryClient.invalidateQueries({ queryKey: ['insumos-admin'] })
-      queryClient.invalidateQueries({ queryKey: ['insumos'] })
-      onSuccess()
-    } catch (e: unknown) {
-      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
-      setSubmitError(typeof detail === 'string' ? detail : 'Error al registrar la reposición.')
-    }
-  }
-
-  return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <p className="text-sm text-gray-500">
-        Stock actual: <span className="font-semibold text-gray-800">{insumo.stock_actual} {insumo.unidad}</span>
-      </p>
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className={label}>Cantidad a sumar ({insumo.unidad})</label>
-          <input type="number" step="0.01" min="0" {...register('cantidad')} className={field} placeholder="0.00" autoFocus />
-          {errors.cantidad && <p className={err}>{errors.cantidad.message}</p>}
-        </div>
-        <div>
-          <label className={label}>Fecha</label>
-          <input type="date" {...register('fecha')} className={field} />
-          {errors.fecha && <p className={err}>{errors.fecha.message}</p>}
-        </div>
-      </div>
-      <div>
-        <label className={label}>Observación (opcional)</label>
-        <input type="text" {...register('observacion')} className={field} placeholder="Ej: Compra a proveedor X" />
-      </div>
-
-      {submitError && (
-        <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">{submitError}</p>
-      )}
-
-      <div className="flex items-center justify-end gap-3 pt-2 border-t border-gray-100">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors">
-          Cancelar
-        </button>
-        <button type="submit" disabled={isSubmitting} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#7a1f2c] rounded-md hover:bg-[#5a1320] disabled:opacity-60 transition-colors">
-          {isSubmitting && <Loader2 size={14} className="animate-spin" />}
-          Registrar reposición
-        </button>
-      </div>
-    </form>
-  )
-}
-
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-type VistaInsumos = 'activos' | 'todos' | 'necesidad'
+type VistaInsumos = 'activos' | 'todos' | 'necesidad' | 'historial'
 
 export default function InsumosAdminPage() {
   const [tab, setTab] = useState<TipoInsumo>('fitosanitario')
   const [vista, setVista] = useState<VistaInsumos>('activos')
-  const [modal, setModal] = useState<'create' | { edit: InsumoResponse } | { reponer: InsumoResponse } | null>(null)
+  const [modal, setModal] = useState<'create' | { edit: InsumoResponse } | { mov: 'ingreso' | 'egreso'; insumo?: InsumoResponse } | { historial: InsumoResponse } | null>(null)
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.user)
   const isEncargadoUp = ['super_admin', 'gerencial', 'encargado', 'regador'].includes(currentUser?.role ?? '')
+  // Manual egreso is encargado and above (regador can only register ingresos).
+  const canEgreso = ['super_admin', 'gerencial', 'encargado'].includes(currentUser?.role ?? '')
 
   const [temporada, setTemporada] = useCampanaAnio()
 
@@ -357,7 +297,26 @@ export default function InsumosAdminPage() {
           </p>
         </div>
         {vista !== 'necesidad' && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {isEncargadoUp && (
+              <button
+                onClick={() => setModal({ mov: 'ingreso' })}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+              >
+                <PackagePlus size={16} />
+                Registrar ingreso
+              </button>
+            )}
+            {canEgreso && (
+              <button
+                onClick={() => setModal({ mov: 'egreso' })}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+              >
+                <PackageMinus size={16} />
+                Registrar egreso
+              </button>
+            )}
+            {vista !== 'historial' && (
             <button
               onClick={handleExportCsv}
               disabled={filtered.length === 0}
@@ -366,7 +325,8 @@ export default function InsumosAdminPage() {
               <Download size={16} />
               Exportar CSV
             </button>
-            {isEncargadoUp && (
+            )}
+            {isEncargadoUp && vista !== 'historial' && (
               <button
                 onClick={() => setModal('create')}
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#7a1f2c] rounded-md hover:bg-[#5a1320] transition-colors"
@@ -424,9 +384,19 @@ export default function InsumosAdminPage() {
             Necesidad vs. stock
           </button>
         )}
+        <button
+          onClick={() => setVista('historial')}
+          className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
+            vista === 'historial'
+              ? 'bg-[#7a1f2c] text-white'
+              : 'bg-white text-gray-600 border border-gray-300 hover:bg-gray-50'
+          }`}
+        >
+          Historial de movimientos
+        </button>
       </div>
 
-      {vista !== 'necesidad' && (
+      {vista !== 'necesidad' && vista !== 'historial' && (
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -477,11 +447,27 @@ export default function InsumosAdminPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-center gap-1">
                           <button
-                            onClick={() => setModal({ reponer: i })}
-                            title="Registrar reposición"
+                            onClick={() => setModal({ mov: 'ingreso', insumo: i })}
+                            title="Registrar ingreso"
                             className="p-1.5 rounded-md text-gray-400 hover:text-[#7a1f2c] hover:bg-[#fbfaf6] transition-colors"
                           >
                             <PackagePlus size={15} />
+                          </button>
+                          {canEgreso && i.tipo !== 'fitosanitario' && (
+                            <button
+                              onClick={() => setModal({ mov: 'egreso', insumo: i })}
+                              title="Registrar egreso"
+                              className="p-1.5 rounded-md text-gray-400 hover:text-[#7a1f2c] hover:bg-[#fbfaf6] transition-colors"
+                            >
+                              <PackageMinus size={15} />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setModal({ historial: i })}
+                            title="Ver movimientos"
+                            className="p-1.5 rounded-md text-gray-400 hover:text-[#7a1f2c] hover:bg-[#fbfaf6] transition-colors"
+                          >
+                            <History size={15} />
                           </button>
                           <button
                             onClick={() => setModal({ edit: i })}
@@ -523,6 +509,8 @@ export default function InsumosAdminPage() {
         )}
       </div>
       )}
+
+      {vista === 'historial' && <HistorialMovimientos />}
 
       {tab === 'fitosanitario' && vista === 'necesidad' && (
         <div className="space-y-3">
@@ -591,9 +579,23 @@ export default function InsumosAdminPage() {
         </Modal>
       )}
 
-      {modal !== null && modal !== 'create' && 'reponer' in modal && (
-        <Modal title={`Reponer stock — ${modal.reponer.nombre}`} onClose={() => setModal(null)}>
-          <ReposicionForm insumo={modal.reponer} onSuccess={() => setModal(null)} onCancel={() => setModal(null)} />
+      {modal !== null && modal !== 'create' && 'mov' in modal && (
+        <Modal
+          title={modal.mov === 'ingreso' ? 'Registrar ingreso de insumo' : 'Registrar egreso de insumo'}
+          onClose={() => setModal(null)}
+        >
+          <MovimientoInsumoForm
+            modo={modal.mov}
+            initialInsumo={modal.insumo}
+            onSuccess={() => setModal(null)}
+            onCancel={() => setModal(null)}
+          />
+        </Modal>
+      )}
+
+      {modal !== null && modal !== 'create' && 'historial' in modal && (
+        <Modal title={`Movimientos — ${modal.historial.nombre}`} onClose={() => setModal(null)} wide>
+          <HistorialMovimientos insumo={modal.historial} />
         </Modal>
       )}
     </div>

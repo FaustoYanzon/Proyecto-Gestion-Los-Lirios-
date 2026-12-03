@@ -1,6 +1,6 @@
 # PROJECT MAP — Los Lirios Gestión Agrícola
 > Auto-generado por `scripts/generate_project_map.py`. Correr de nuevo tras cualquier cambio estructural (modelo/router/migración/pantalla nueva). **No editar a mano.**
-> Última generación: 2026-11-19
+> Última generación: 2026-12-03
 
 Para el esquema real de la base de datos (tablas/columnas/FKs/enums), ver `docs/sistema/Modelo de Datos.md` (`scripts/generate_modelo_datos.py`).
 
@@ -26,7 +26,7 @@ repo/
 
 ## Backend (`backend/`)
 
-**Modelos:** 18 archivos, 52 clases ORM
+**Modelos:** 18 archivos, 53 clases ORM
 
 | Archivo | Clases |
 |---|---|
@@ -40,7 +40,7 @@ repo/
 | `parcela.py` | Parcela |
 | `precio_tarea.py` | PrecioTarea |
 | `presupuesto.py` | Presupuesto, MetaProduccion |
-| `produccion.py` | RegistroTrabajo, RegistroRiego, RegistroFitosanitario, PlanFitosanitario, OrdenAplicacion, OrdenAplicacionInsumo, OrdenAplicacionParcela, OrdenAplicacionValvula, FotoRegistroFitosanitario, CicloCampana, EstadoVariedadCampana, RegistroCosecha |
+| `produccion.py` | RegistroTrabajo, RegistroRiego, RiegoFertilizante, RegistroFitosanitario, PlanFitosanitario, OrdenAplicacion, OrdenAplicacionInsumo, OrdenAplicacionParcela, OrdenAplicacionValvula, FotoRegistroFitosanitario, CicloCampana, EstadoVariedadCampana, RegistroCosecha |
 | `push_token.py` | PushToken |
 | `termografo.py` | LoteImportacionTermografo, LecturaTermografo |
 | `trabajador.py` | Trabajador |
@@ -81,7 +81,7 @@ repo/
 | `whatsapp.py` | `/finanzas/whatsapp` | "Finanzas - WhatsApp" |
 | `whatsapp_webhook.py` | `/whatsapp` | "WhatsApp Webhook" |
 
-**Migraciones de Alembic:** 69 (head: `b3e9a1d4c7f2_insumo_egreso_destino_idempotencia.py`)
+**Migraciones de Alembic:** 71 (head: `1227b4fae5e1_riego_fertilizantes_table_and_.py`)
 
 **Reglas críticas:**
 - Todos los IDs son UUID strings (`String(36)`), nunca int
@@ -160,10 +160,11 @@ repo/
 - `alfalfa/`: AltaAlfalfaModal.tsx · SalidaAlfalfaModal.tsx
 - `alta-produccion/`: ComprobanteBodegaModal.tsx · LoteDetalleModal.tsx · MaestroCrud.tsx
 - `finanzas/`: ComprobantesArcaPanel.tsx · EgresoForm.tsx · EgresosTable.tsx · IngresoForm.tsx · IngresosTable.tsx · MensajesWhatsappTable.tsx · MesRangeQuickButtons.tsx
+- `inventarios/`: HistorialMovimientos.tsx · MovimientoInsumoForm.tsx
 - `landing/`: Reveal.tsx · VarietyMap.tsx
 - `map/`: FincaMap.tsx · FincaMapInner.tsx · LayerControl.tsx · UvaPaseroCard.tsx
 - `maquinaria/`: ActionDialog.tsx · Drawer.tsx · EstadoMaquinaBadge.tsx · MaquinaForm.tsx · MaquinaIcon.tsx · OrdenAcciones.tsx · OrdenDetalleBody.tsx · OrdenFila.tsx · OrdenFotos.tsx · OrdenProgreso.tsx · OrdenTimeline.tsx · PagoForm.tsx · PagoPanel.tsx · PresupuestoForm.tsx · PresupuestoPanel.tsx · ReportarFallaForm.tsx · ordenUi.tsx
-- `produccion/`: ARevisarPanel.tsx · AplicacionesAgrupadas.tsx · AplicacionesRealizadas.tsx · CarenciaParrales.tsx · DespachoCosechaModal.tsx · FitosanitarioForm.tsx · IniciarRiegoForm.tsx · InsumoSelect.tsx · NuevaOrdenAplicacion.tsx · PronosticoExtendidoPanel.tsx · RiegoForm.tsx · RiegoTable.tsx · RiegosEnCurso.tsx · TareaForm.tsx · TareasTable.tsx · TermografoPanel.tsx · TipoRiegoSelector.tsx · TrabajadorSelect.tsx
+- `produccion/`: ARevisarPanel.tsx · AgregarFertilizanteModal.tsx · AplicacionesAgrupadas.tsx · AplicacionesRealizadas.tsx · CarenciaParrales.tsx · DespachoCosechaModal.tsx · FertilizantesEditor.tsx · FitosanitarioForm.tsx · IniciarRiegoForm.tsx · InsumoSelect.tsx · NuevaOrdenAplicacion.tsx · PronosticoExtendidoPanel.tsx · RiegoForm.tsx · RiegoTable.tsx · RiegosEnCurso.tsx · TareaForm.tsx · TareasTable.tsx · TermografoPanel.tsx · TipoRiegoSelector.tsx · TrabajadorSelect.tsx
 - `trazabilidad/`: AnalisisForm.tsx · AnalisisList.tsx · ComplianceBanner.tsx · DestinoResumen.tsx · EnlacesPublicos.tsx · FotoAlbum.tsx · FotoForm.tsx · ParcelaHeader.tsx · RiegoPorEstado.tsx · Timeline.tsx
 - `ui/`: Badge.tsx · EmptyState.tsx · FormError.tsx
 

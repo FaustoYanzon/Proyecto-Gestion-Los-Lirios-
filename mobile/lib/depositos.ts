@@ -8,7 +8,7 @@ import { getStockPasero, getLotesPasa, getPaseros } from './altaProduccion'
 
 const num = (v: unknown): number => Number(v)
 
-export type TipoInsumoDeposito = 'fitosanitario' | 'vario'
+export type TipoInsumoDeposito = 'fitosanitario' | 'vario' | 'riego'
 
 export interface InsumoStock {
   id: string
@@ -16,6 +16,8 @@ export interface InsumoStock {
   unidad: 'kg' | 'lt'
   tipo: string
   stock_actual: number
+  /** Egreso must name the machine that used it (maquina_id) instead of free text. */
+  requiere_maquina: boolean
 }
 
 export async function getInsumosStock(tipo: TipoInsumoDeposito): Promise<InsumoStock[]> {
@@ -29,6 +31,7 @@ export async function getInsumosStock(tipo: TipoInsumoDeposito): Promise<InsumoS
       unidad: d.unidad as 'kg' | 'lt',
       tipo: String(d.tipo),
       stock_actual: num(d.stock_actual),
+      requiere_maquina: d.requiere_maquina === true,
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
 }
@@ -50,6 +53,8 @@ export interface MovimientoInsumoPayload {
   observacion?: string
   /** Free text (máquina, tractor or parcela); required by the server for egreso. */
   destino?: string
+  /** Machine that used the insumo; required by the server when insumo.requiere_maquina. */
+  maquinaId?: string
   /** One per attempt: a retry with the same key never applies the movement twice. */
   idempotencyKey: string
 }
@@ -64,6 +69,7 @@ export async function registrarMovimientoInsumo(insumoId: string, p: MovimientoI
     idempotency_key: p.idempotencyKey,
     ...(observacion ? { observacion } : {}),
     ...(p.tipo === 'egreso' && destino ? { destino } : {}),
+    ...(p.tipo === 'egreso' && p.maquinaId ? { maquina_id: p.maquinaId } : {}),
   })
 }
 

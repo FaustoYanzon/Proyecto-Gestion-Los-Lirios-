@@ -3,9 +3,13 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Droplets, Timer, ArrowRight } from 'lucide-react'
-import { getRiegosEnCurso, terminarRiego, calcEnCurso, type RiegoEnCurso } from '@/lib/api/riego'
+import { Droplets, Timer, ArrowRight, FlaskConical, Plus } from 'lucide-react'
+import {
+  getRiegosEnCurso, terminarRiego, terminarRiegoFertilizante, calcEnCurso, formatHoraLocal, riegoErrorDetail,
+  type RiegoEnCurso,
+} from '@/lib/api/riego'
 import BuzonModal from '@/components/BuzonModal'
+import AgregarFertilizanteModal from './AgregarFertilizanteModal'
 
 function formatTranscurrido(horas: number): string {
   const totalMin = Math.floor(horas * 60)
@@ -20,19 +24,27 @@ interface FilaProps {
   parcelaNombre: (id: string) => string
   terminandoId: string | null
   onTerminar: (id: string, horas: number, litros: number | null) => void
+  onAgregarFert: (r: RiegoEnCurso) => void
+  onTerminarFert: (riegoId: string, fertId: string, nombre: string) => void
+  terminandoFertId: string | null
 }
 
 // Definido a nivel de módulo (no dentro de RiegosEnCurso) -- una función
 // componente declarada dentro del render de otro componente crea una
 // identidad nueva en cada render, forzando remounts innecesarios.
-function Fila({ r, conBoton, parcelaNombre, terminandoId, onTerminar }: FilaProps) {
+function Fila({
+  r, conBoton, parcelaNombre, terminandoId, onTerminar, onAgregarFert, onTerminarFert, terminandoFertId,
+}: FilaProps) {
   const { horas, litros: litrosCalc } = calcEnCurso(r.inicio, r.n_valvulas, r.factor_aplicado)
   // Every manto (even one started with the old valve rule): the server credits its
   // fixed mm when it finishes, so no litros are estimated from the elapsed time.
   const esManto = r.tipo === 'manto'
   const litros = esManto ? null : litrosCalc
+  const esGoteo = r.tipo === 'goteo'
+  const ferts = r.fertilizantes ?? []
   return (
-    <div className="flex items-center justify-between gap-4 bg-[#faf6ec] border border-[#e2dbcc] rounded-md px-4 py-3">
+    <div className="bg-[#faf6ec] border border-[#e2dbcc] rounded-md px-4 py-3">
+    <div className="flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <Droplets size={18} className="text-blue-500 flex-shrink-0" />
         <div className="text-sm min-w-0">
@@ -58,6 +70,46 @@ function Fila({ r, conBoton, parcelaNombre, terminandoId, onTerminar }: FilaProp
         </button>
       )}
     </div>
+    {esGoteo && (ferts.length > 0 || (!ferts.length && r.fertilizante_nombre) || conBoton) && (
+      <div className="mt-2 pt-2 border-t border-[#e2dbcc] space-y-1.5">
+        {ferts.length === 0 && r.fertilizante_nombre && (
+          <p className="text-xs text-gray-600 flex items-center gap-1.5">
+            <FlaskConical size={13} className="text-emerald-600" /> {r.fertilizante_nombre}
+          </p>
+        )}
+        {ferts.map((f) => (
+          <div key={f.id} className="flex items-center justify-between gap-3 text-xs">
+            <p className="flex items-center gap-1.5 min-w-0 text-gray-700">
+              <FlaskConical size={13} className={f.fin ? 'text-gray-400' : 'text-emerald-600'} />
+              <span className="truncate">
+                {f.insumo_nombre} · {f.dosis_lt_ha} L/ha · {f.cantidad.toLocaleString('es-AR')} {f.insumo_unidad}
+              </span>
+              <span className="font-mono text-gray-500 whitespace-nowrap">
+                {formatHoraLocal(f.inicio)}{f.fin ? ` → ${formatHoraLocal(f.fin)}` : ' → en curso'}
+              </span>
+            </p>
+            {!f.fin && conBoton && (
+              <button
+                onClick={() => onTerminarFert(r.id, f.id, f.insumo_nombre)}
+                disabled={terminandoFertId === f.id}
+                className="flex-shrink-0 px-2.5 py-1 text-xs font-medium text-[#7a1f2c] bg-white border border-[#7a1f2c] rounded-md hover:bg-[#fbfaf6] disabled:opacity-60 transition-colors"
+              >
+                Terminar
+              </button>
+            )}
+          </div>
+        ))}
+        {conBoton && (
+          <button
+            onClick={() => onAgregarFert(r)}
+            className="flex items-center gap-1 text-xs font-medium text-[#7a1f2c] hover:text-[#5a1320]"
+          >
+            <Plus size={13} /> Agregar fertilizante
+          </button>
+        )}
+      </div>
+    )}
+    </div>
   )
 }
 
@@ -82,6 +134,8 @@ export default function RiegosEnCurso({
   const [terminandoId, setTerminandoId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const [terminandoFertId, setTerminandoFertId] = useState<string | null>(null)
+  const [agregarA, setAgregarA] = useState<RiegoEnCurso | null>(null)
 
   // Refetch cada 30s para detectar riegos iniciados/cerrados por otros
   // usuarios — el cronómetro en pantalla es puramente client-side (no hace
@@ -146,6 +200,32 @@ export default function RiegosEnCurso({
     }
   }
 
+  async function handleTerminarFert(riegoId: string, fertId: string, nombre: string) {
+    if (!window.confirm(`¿Terminar el fertilizante ${nombre}?`)) return
+    setTerminandoFertId(fertId)
+    setError(null)
+    try {
+      await terminarRiegoFertilizante(riegoId, fertId)
+      queryClient.invalidateQueries({ queryKey: ['riegos-en-curso'] })
+    } catch (e: unknown) {
+      setError(riegoErrorDetail(e, 'No se pudo terminar el fertilizante. Intentá de nuevo.'))
+    } finally {
+      setTerminandoFertId(null)
+    }
+  }
+
+  const filaProps = {
+    parcelaNombre, terminandoId, terminandoFertId,
+    onTerminar: handleTerminar, onAgregarFert: setAgregarA, onTerminarFert: handleTerminarFert,
+  }
+  const modalAgregar = agregarA && (
+    <AgregarFertilizanteModal
+      riegoId={agregarA.id}
+      riegoLabel={`${parcelaNombre(agregarA.parcela_id)} · V${(agregarA.valvula ?? '').split(',').join('+')}`}
+      onClose={() => setAgregarA(null)}
+    />
+  )
+
   if (collapsed) {
     const primero = enCurso[0]
     return (
@@ -158,7 +238,7 @@ export default function RiegosEnCurso({
             <Timer size={16} className="text-blue-600" />
             Riegos en curso ({enCurso.length})
           </h2>
-          <Fila r={primero} conBoton={false} parcelaNombre={parcelaNombre} terminandoId={terminandoId} onTerminar={handleTerminar} />
+          <Fila r={primero} conBoton={false} {...filaProps} />
           {enCurso.length > 1 && (
             <p className="text-xs text-[#a09584] pt-2">
               +{enCurso.length - 1} más — ver todos
@@ -173,11 +253,12 @@ export default function RiegosEnCurso({
             )}
             <div className="space-y-2">
               {enCurso.map((r) => (
-                <Fila key={r.id} r={r} conBoton={showTerminar} parcelaNombre={parcelaNombre} terminandoId={terminandoId} onTerminar={handleTerminar} />
+                <Fila key={r.id} r={r} conBoton={showTerminar} {...filaProps} />
               ))}
             </div>
           </BuzonModal>
         )}
+        {modalAgregar}
       </>
     )
   }
@@ -193,9 +274,10 @@ export default function RiegosEnCurso({
       )}
       <div className="space-y-2">
         {enCurso.map((r) => (
-                <Fila key={r.id} r={r} conBoton={showTerminar} parcelaNombre={parcelaNombre} terminandoId={terminandoId} onTerminar={handleTerminar} />
+                <Fila key={r.id} r={r} conBoton={showTerminar} {...filaProps} />
               ))}
       </div>
+      {modalAgregar}
     </div>
   )
 }

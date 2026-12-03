@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, outerjoin, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +34,7 @@ from app.services.aplicaciones import (
     revertir_movimiento_stock,
 )
 from app.services.despacho_cosecha import registrar_despacho
+from app.services import fertirriego as fertirriego_svc
 from app.models.finanzas import (
     ClasificacionEgreso,
     Egreso,
@@ -59,6 +60,7 @@ from app.models.produccion import (
     RegistroFitosanitario,
     RegistroRiego,
     RegistroTrabajo,
+    RiegoFertilizante,
     TipoEnvase,
     UnidadMedida,
 )
@@ -103,6 +105,8 @@ from app.schemas.produccion import (
     RegistroRiegoResponse,
     RegistroRiegoTerminar,
     RegistroRiegoUpdate,
+    RiegoFertilizanteCreate,
+    RiegoFertilizanteResponse,
     RegistroTrabajoCreate,
     RegistroTrabajoResponse,
     RegistroTrabajoUpdate,
@@ -1145,9 +1149,21 @@ async def iniciar_riego(
             return existing_row
 
     data = riego_data.model_dump()
+    # Not a column of RegistroRiego: created as RiegoFertilizante rows below.
+    fertilizantes_in: list[dict] = data.pop("fertilizantes", [])
     if data.get("responsable_id"):
         data["responsable"] = await _resolve_responsable_nombre(db, data["responsable_id"])
     data = await _normalizar_riego(db, data)
+    if fertilizantes_in and data["tipo"] != TipoRiego.goteo:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="El riego a manto no lleva fertirriego.",
+        )
+    if len({f["insumo_id"] for f in fertilizantes_in}) != len(fertilizantes_in):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Hay un fertilizante repetido en el riego.",
+        )
 
     if data["tipo"] == TipoRiego.manto:
         # Checked after the idempotency block so a retried request returns its record.
@@ -1185,6 +1201,24 @@ async def iniciar_riego(
             detail="Ya hay un riego a manto en curso en esta parcela.",
         ) from exc
     await db.refresh(riego)
+    if fertilizantes_in:
+        superficie = await fertirriego_svc.superficie_del_riego(db, riego)
+        # Sorted: same lock order everywhere avoids deadlocks between two requests.
+        for item in sorted(fertilizantes_in, key=lambda f: f["insumo_id"]):
+            insumo = fertirriego_svc.validar_insumo_de_riego(
+                await fertirriego_svc.bloquear_insumo(db, item["insumo_id"])
+            )
+            await fertirriego_svc.crear_fertilizante(
+                db,
+                riego=riego,
+                insumo=insumo,
+                dosis_lt_ha=fertirriego_svc.validar_dosis(item["dosis_lt_ha"]),
+                superficie_ha=superficie,
+                inicio=riego.inicio,
+                fecha=riego.fecha,
+                user_id=current_user.id,
+            )
+    await db.refresh(riego, ["fertilizantes"])
     return riego
 
 
@@ -1256,7 +1290,24 @@ async def update_riego(
     }
     merged["n_valvulas_manto"] = riego.n_valvulas_manto
     merged.update(update_data)
+    if riego.fertilizantes and any(
+        field in update_data and update_data[field] != getattr(riego, field)
+        for field in ("valvula", "cabezal")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "El riego tiene fertilizantes cargados: la superficie y el descuento de "
+                "stock quedaron fijos. Eliminá los fertilizantes antes de cambiar válvula o cabezal."
+            ),
+        )
     merged = await _normalizar_riego(db, merged, riego)
+    if merged.get("tipo") == TipoRiego.manto and riego.fertilizantes:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="El riego tiene fertilizantes cargados: no puede pasar a manto.",
+        )
+    ya_terminado = riego.fin is not None
     # Captured before the merge is applied: decides whether a manto must be refrozen.
     era_manto_terminado = riego.tipo == TipoRiego.manto and riego.fin is not None
     parcela_anterior = riego.parcela_id
@@ -1268,6 +1319,9 @@ async def update_riego(
     # recalcular_mm is a no-op for manto (its mm is fixed per riego).
     if ({"inicio", "fin", "tipo", "parcela_id"} & update_data.keys()) and riego.duracion_horas is not None:
         riego.recalcular_mm()
+    if not ya_terminado and riego.fin is not None:
+        # Finishing through PUT must close the open fertilizers like /terminar does.
+        fertirriego_svc.cerrar_abiertos(riego, riego.fin)
     if riego.tipo == TipoRiego.manto:
         # Refreeze only when the riego just finished, became manto or moved parcela;
         # any other edit (e.g. responsable) keeps the stored litres.
@@ -1290,12 +1344,27 @@ async def delete_riego(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_gerencial_up),
 ) -> None:
-    result = await db.execute(select(RegistroRiego).where(RegistroRiego.id == riego_id))
-    riego = result.scalar_one_or_none()
+    # Lock first and read the fertilizers after it: a concurrent POST fertilizantes
+    # (which locks the same row) can then neither slip in nor leave an orphan movement.
+    riego = await _riego_bloqueado(db, riego_id)
     if riego is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Riego not found")
+    await db.refresh(riego, ["fertilizantes"])
+    # Stock goes back before the rows (and their movements' FK target) are cascaded away.
+    await fertirriego_svc.revertir_fertilizantes(db, list(riego.fertilizantes))
     await db.delete(riego)
     await db.flush()
+
+
+async def _riego_bloqueado(db: AsyncSession, riego_id: str) -> RegistroRiego | None:
+    return (
+        await db.execute(
+            select(RegistroRiego)
+            .where(RegistroRiego.id == riego_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
 
 
 @router.post("/riego/{riego_id}/terminar", response_model=RegistroRiegoResponse)
@@ -1305,14 +1374,16 @@ async def terminar_riego(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_encargado_up),
 ) -> RegistroRiego:
-    riego = await db.get(RegistroRiego, riego_id)
+    # Locked: a fertilizer being added at the same time must see the riego finished.
+    riego = await _riego_bloqueado(db, riego_id)
     if riego is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Riego not found")
     if riego.fin is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Este riego ya fue terminado")
 
     riego.fin = body.fin or datetime.now(timezone.utc)
-    riego.duracion_horas = (riego.fin - riego.inicio).total_seconds() / 3600
+    riego.duracion_horas = _horas_entre(riego.inicio, riego.fin)
+    fertirriego_svc.cerrar_abiertos(riego, riego.fin)
     if riego.tipo == TipoRiego.manto:
         await _congelar_manto(db, riego)
     else:
@@ -1321,6 +1392,161 @@ async def terminar_riego(
     await db.flush()
     await db.refresh(riego)
     return riego
+
+
+# ── Fertirriego (fertilizers added during a goteo riego) ───────────────────────
+
+async def _get_fertilizante(
+    db: AsyncSession, riego_id: str, fertilizante_id: str
+) -> RiegoFertilizante:
+    fert = (
+        await db.execute(
+            select(RiegoFertilizante).where(
+                RiegoFertilizante.id == fertilizante_id,
+                RiegoFertilizante.riego_id == riego_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if fert is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fertilizante not found")
+    return fert
+
+
+@router.get("/riego/{riego_id}/fertilizantes", response_model=list[RiegoFertilizanteResponse])
+async def list_fertilizantes_riego(
+    riego_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_encargado_up),
+) -> list[RiegoFertilizante]:
+    riego = await db.get(RegistroRiego, riego_id)
+    if riego is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Riego not found")
+    return list(riego.fertilizantes)
+
+
+@router.post(
+    "/riego/{riego_id}/fertilizantes",
+    response_model=RiegoFertilizanteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def agregar_fertilizante_riego(
+    riego_id: str,
+    data: RiegoFertilizanteCreate,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_encargado_up),
+) -> RiegoFertilizante:
+    key = data.idempotency_key or None
+
+    async def _existente() -> RiegoFertilizante | None:
+        return (
+            await db.execute(
+                select(RiegoFertilizante)
+                .where(RiegoFertilizante.idempotency_key == key)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    def _replay(existente: RiegoFertilizante) -> RiegoFertilizante:
+        # A key belongs to one fertilizer of one riego: reuse elsewhere is a client bug.
+        if (
+            existente.riego_id != riego_id
+            or existente.insumo_id != data.insumo_id
+            or fertirriego_svc.dos_decimales(existente.dosis_lt_ha)
+            != fertirriego_svc.dos_decimales(data.dosis_lt_ha)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="La clave de idempotencia ya se usó para otro fertilizante.",
+            )
+        response.status_code = status.HTTP_200_OK
+        return existente
+
+    # Before any validation: a retry of an applied request must replay, not fail
+    # because the riego has meanwhile ended or the fertilizer is now "duplicate".
+    if key:
+        existente = await _existente()
+        if existente is not None:
+            return _replay(existente)
+
+    riego = await _riego_bloqueado(db, riego_id)
+    if riego is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Riego not found")
+    fertirriego_svc.validar_riego_admite_fertirriego(riego)
+    superficie = await fertirriego_svc.superficie_del_riego(db, riego)
+    dosis = fertirriego_svc.validar_dosis(data.dosis_lt_ha)
+
+    # Lock before reading/writing stock; the duplicate check below runs under it,
+    # so two simultaneous adds of the same insumo cannot both pass.
+    insumo = fertirriego_svc.validar_insumo_de_riego(
+        await fertirriego_svc.bloquear_insumo(db, data.insumo_id)
+    )
+    if await fertirriego_svc.tiene_abierto(db, riego.id, insumo.id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ese fertilizante ya está en curso en este riego.",
+        )
+
+    try:
+        async with db.begin_nested():
+            fert = await fertirriego_svc.crear_fertilizante(
+                db,
+                riego=riego,
+                insumo=insumo,
+                dosis_lt_ha=dosis,
+                superficie_ha=superficie,
+                inicio=datetime.now(timezone.utc),
+                fecha=fertirriego_svc.fecha_de_hoy(),
+                user_id=current_user.id,
+                idempotency_key=key,
+            )
+    except IntegrityError:
+        # Lost the race against a concurrent retry with the same key: the savepoint
+        # rolled back the row and the stock change, so replay the winner.
+        existente = await _existente() if key else None
+        if existente is None:
+            raise
+        await db.refresh(insumo)
+        return _replay(existente)
+    await db.refresh(fert, ["insumo", "created_by_user"])
+    return fert
+
+
+@router.post(
+    "/riego/{riego_id}/fertilizantes/{fertilizante_id}/terminar",
+    response_model=RiegoFertilizanteResponse,
+)
+async def terminar_fertilizante_riego(
+    riego_id: str,
+    fertilizante_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_encargado_up),
+) -> RiegoFertilizante:
+    fert = await _get_fertilizante(db, riego_id, fertilizante_id)
+    if fert.fin is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Este fertilizante ya fue terminado"
+        )
+    fert.fin = datetime.now(timezone.utc)
+    await db.flush()
+    await db.refresh(fert)
+    return fert
+
+
+@router.delete(
+    "/riego/{riego_id}/fertilizantes/{fertilizante_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_fertilizante_riego(
+    riego_id: str,
+    fertilizante_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_gerencial_up),
+) -> None:
+    fert = await _get_fertilizante(db, riego_id, fertilizante_id)
+    await fertirriego_svc.revertir_fertilizantes(db, [fert])
+    await db.delete(fert)
+    await db.flush()
 
 
 # ── Fitosanitarios ─────────────────────────────────────────────────────────────

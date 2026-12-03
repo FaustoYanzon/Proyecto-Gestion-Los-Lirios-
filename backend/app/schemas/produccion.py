@@ -131,6 +131,37 @@ class ResumenTrabajoPorParcela(BaseModel):
     n_registros: int
 
 
+# ── Fertirriego (several fertilizers per goteo riego) ─────────────────────────
+
+class RiegoFertilizanteCreate(BaseModel):
+    insumo_id: str
+    dosis_lt_ha: Decimal = Field(gt=0, le=100000, decimal_places=3)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class RiegoFertilizanteIniciar(BaseModel):
+    """Fertilizer sent with /riego/iniciar; starts together with the riego."""
+    insumo_id: str
+    dosis_lt_ha: Decimal = Field(gt=0, le=100000, decimal_places=3)
+
+
+class RiegoFertilizanteResponse(BaseModel):
+    id: str
+    riego_id: str
+    insumo_id: str
+    insumo_nombre: str
+    insumo_unidad: UnidadInsumo
+    dosis_lt_ha: Decimal
+    superficie_ha: Decimal
+    # dosis_lt_ha x superficie_ha, in the insumo's unit (lt or kg); frozen.
+    cantidad: Decimal
+    inicio: datetime
+    fin: datetime | None = None
+    created_by_username: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 # ── Registro Riego ────────────────────────────────────────────────────────────
 
 class RegistroRiegoBase(BaseModel):
@@ -178,6 +209,7 @@ class RegistroRiegoResponse(RegistroRiegoBase):
     litros_aplicados: float
     created_by: str
     created_at: datetime
+    fertilizantes: list[RiegoFertilizanteResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -199,6 +231,8 @@ class RegistroRiegoIniciar(BaseModel):
     responsable_id: str | None = None
     fertilizante_nombre: str | None = None
     fertilizante_dosis_lt_ha: float | None = None
+    # Goteo only; each row starts with the riego and debits stock.
+    fertilizantes: list[RiegoFertilizanteIniciar] = []
     idempotency_key: str | None = None
 
 
@@ -216,6 +250,7 @@ class RegistroRiegoEnCursoResponse(BaseModel):
     responsable: str
     responsable_id: str | None = None
     fertilizante_nombre: str | None = None
+    fertilizantes: list[RiegoFertilizanteResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
 

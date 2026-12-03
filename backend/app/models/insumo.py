@@ -3,6 +3,7 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, Date, DateTime, Enum as SAEnum, ForeignKey, Index, Numeric, String, Text, text
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.maquinaria import Maquina
     from app.models.produccion import RegistroFitosanitario
     from app.models.user import User
 
@@ -45,7 +47,11 @@ class Insumo(Base):
         SAEnum(TipoInsumo), nullable=False, server_default=TipoInsumo.fitosanitario.value
     )
     categoria: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    stock_actual: Mapped[float] = mapped_column(Numeric(10, 2), default=0, nullable=False)
+    stock_actual: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0, nullable=False)
+    # Egresos of this insumo (engine oil, fuel) must name a registered machine.
+    requiere_maquina: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
@@ -90,6 +96,14 @@ class MovimientoStock(Base):
     registro_fitosanitario_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("registros_fitosanitarios.id"), nullable=True
     )
+    maquina_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("maquinas.id"), nullable=True, index=True
+    )
+    # Unique when set: the automatic egreso of one fertirriego row (see
+    # app/api/produccion.py), found and reverted when that row or its riego is deleted.
+    riego_fertilizante_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("riego_fertilizantes.id"), nullable=True
+    )
     created_by: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=False
     )
@@ -106,6 +120,13 @@ class MovimientoStock(Base):
             postgresql_where=text("registro_fitosanitario_id IS NOT NULL"),
         ),
         Index(
+            "uq_movimientos_stock_riego_fertilizante",
+            "riego_fertilizante_id",
+            unique=True,
+            postgresql_where=text("riego_fertilizante_id IS NOT NULL"),
+            sqlite_where=text("riego_fertilizante_id IS NOT NULL"),
+        ),
+        Index(
             "uq_movimientos_stock_idempotency_key",
             "idempotency_key",
             unique=True,
@@ -118,4 +139,21 @@ class MovimientoStock(Base):
     registro_fitosanitario: Mapped[RegistroFitosanitario | None] = relationship(
         "RegistroFitosanitario", back_populates="movimiento_stock"
     )
-    created_by_user: Mapped[User] = relationship("User")
+    # selectin: the response schema reads these in async code, where lazy loads fail.
+    created_by_user: Mapped[User] = relationship("User", lazy="selectin")
+    maquina: Mapped[Maquina | None] = relationship("Maquina", lazy="selectin")
+
+    @property
+    def maquina_nombre(self) -> str | None:
+        if self.maquina is None:
+            return None
+        return etiqueta_maquina(self.maquina)
+
+    @property
+    def created_by_username(self) -> str | None:
+        return self.created_by_user.username if self.created_by_user else None
+
+
+def etiqueta_maquina(maquina: Maquina) -> str:
+    """Human label, e.g. "Tractor John Deere 5075"."""
+    return f"{maquina.tipo.value.capitalize()} {maquina.marca} {maquina.modelo}".strip()

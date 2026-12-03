@@ -90,6 +90,10 @@ export default function RiegoForm({ riego, parcelas, onSuccess, onCancel }: Prop
   // never re-converted; new-style manto is whole-parcel with no valves.
   const historico = isEdit && riego.tipo === 'manto' && riego.cabezal != null
   const modoManto = tipo === 'manto' && !historico
+  // Fertilizers now live in per-insumo rows (stock-debiting); free text is kept
+  // only to edit legacy riegos that have it and no rows.
+  const fertRows = riego?.fertilizantes ?? []
+  const legacyFert = isEdit && fertRows.length === 0 && !!riego.fertilizante_nombre
 
   const {
     register,
@@ -244,8 +248,8 @@ export default function RiegoForm({ riego, parcelas, onSuccess, onCancel }: Prop
       responsable: data.responsable,
       responsable_id: data.responsable_id,
       ...(modoManto || historico ? {} : {
-        fertilizante_nombre: conFertilizante && data.fertilizante_nombre ? data.fertilizante_nombre : undefined,
-        fertilizante_dosis_lt_ha: conFertilizante ? data.fertilizante_dosis_lt_ha : undefined,
+        fertilizante_nombre: legacyFert && conFertilizante && data.fertilizante_nombre ? data.fertilizante_nombre : undefined,
+        fertilizante_dosis_lt_ha: legacyFert && conFertilizante ? data.fertilizante_dosis_lt_ha : undefined,
       }),
     }
 
@@ -445,7 +449,19 @@ export default function RiegoForm({ riego, parcelas, onSuccess, onCancel }: Prop
       </div>
 
       {/* Fertilizante toggle */}
-      {!modoManto && !historico && (
+      {!modoManto && !historico && fertRows.length > 0 && (
+        <div className="pl-4 border-l-2 border-blue-100 space-y-1">
+          <p className={label}>Fertiriego</p>
+          {fertRows.map((f) => (
+            <p key={f.id} className="text-sm text-gray-600">
+              {f.insumo_nombre} · {f.dosis_lt_ha} L/ha · {f.cantidad.toLocaleString('es-AR')} {f.insumo_unidad} · {formatHoraLocal(f.inicio)}{f.fin ? ` → ${formatHoraLocal(f.fin)}` : ' (en curso)'}
+            </p>
+          ))}
+          <p className="text-xs text-gray-400">Los fertilizantes se gestionan desde &quot;Riegos en curso&quot;.</p>
+        </div>
+      )}
+
+      {!modoManto && !historico && legacyFert && (
       <div>
         <label className="flex items-center gap-2 cursor-pointer select-none">
           <input
@@ -459,7 +475,7 @@ export default function RiegoForm({ riego, parcelas, onSuccess, onCancel }: Prop
       </div>
       )}
 
-      {!modoManto && !historico && conFertilizante && (
+      {!modoManto && !historico && legacyFert && conFertilizante && (
         <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-blue-100">
           <div>
             <label className={label}>Fertilizante</label>

@@ -11,6 +11,7 @@ import { formatParcelaLabel } from '@/lib/api/produccion'
 import type { ParcelaItem } from '@/lib/api/produccion'
 import { newIdempotencyKey } from '@/lib/idempotency'
 import TrabajadorSelect from './TrabajadorSelect'
+import FertilizantesEditor, { newDraft, validateDrafts, type FertilizanteDraft } from './FertilizantesEditor'
 import TipoRiegoSelector, { MantoResumen } from './TipoRiegoSelector'
 
 const schema = z.object({
@@ -19,11 +20,6 @@ const schema = z.object({
   cabezal: z.string().optional(),
   responsable: z.string().min(1, 'Requerido'),
   responsable_id: z.string().min(1, 'Elegí un trabajador de la lista'),
-  fertilizante_nombre: z.string().optional(),
-  fertilizante_dosis_lt_ha: z.preprocess(
-    (v) => (!v || v === '' ? undefined : Number(v)),
-    z.number().positive().optional()
-  ),
 })
 
 type FormData = z.infer<typeof schema>
@@ -48,6 +44,7 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
   const [selectedValvulas, setSelectedValvulas] = useState<Set<string>>(new Set())
   const [valvulasError, setValvulasError] = useState<string | null>(null)
   const [tipo, setTipo] = useState<TipoRiego>('goteo')
+  const [ferts, setFerts] = useState<FertilizanteDraft[]>([])
 
   const {
     register,
@@ -57,7 +54,7 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
     formState: { errors, isSubmitting },
   } = useForm<FormData>({
     resolver: zodResolver(schema) as Resolver<FormData>,
-    defaultValues: { parcela_id: '', cabezal: '', responsable: '', responsable_id: '', fertilizante_nombre: '' },
+    defaultValues: { parcela_id: '', cabezal: '', responsable: '', responsable_id: '' },
   })
 
   // Catálogo real de válvulas — 57 filas, se trae entero una vez y se filtra
@@ -129,6 +126,13 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
         return
       }
     }
+    if (tipo === 'goteo' && conFertilizante) {
+      const fe = validateDrafts(ferts)
+      if (fe) {
+        setSubmitError(fe)
+        return
+      }
+    }
     if (submittingRef.current) return
     submittingRef.current = true
     try {
@@ -157,8 +161,9 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
         tipo: 'goteo',
         responsable: data.responsable,
         responsable_id: data.responsable_id,
-        fertilizante_nombre: conFertilizante && data.fertilizante_nombre ? data.fertilizante_nombre : undefined,
-        fertilizante_dosis_lt_ha: conFertilizante ? data.fertilizante_dosis_lt_ha : undefined,
+        fertilizantes: conFertilizante
+          ? ferts.map((f) => ({ insumo_id: f.insumo_id, dosis_lt_ha: Number(f.dosis) }))
+          : undefined,
         idempotency_key: idempotencyKeyRef.current,
       })
       queryClient.invalidateQueries({ queryKey: ['riegos-en-curso'] })
@@ -262,7 +267,10 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
           <input
             type="checkbox"
             checked={conFertilizante}
-            onChange={(e) => setConFertilizante(e.target.checked)}
+            onChange={(e) => {
+              setConFertilizante(e.target.checked)
+              if (e.target.checked && ferts.length === 0) setFerts([newDraft()])
+            }}
             className="rounded border-gray-300 text-[#7a1f2c] focus:ring-[#7a1f2c]"
           />
           <span className="text-sm font-medium text-gray-700">Con fertiriego</span>
@@ -270,18 +278,7 @@ export default function IniciarRiegoForm({ parcelas, onSuccess, onCancel }: Prop
       </div>
       )}
 
-      {tipo === 'goteo' && conFertilizante && (
-        <div className="grid grid-cols-2 gap-4 pl-4 border-l-2 border-blue-100">
-          <div>
-            <label className={label}>Fertilizante</label>
-            <input type="text" placeholder="Nombre del producto" {...register('fertilizante_nombre')} className={field} />
-          </div>
-          <div>
-            <label className={label}>Dosis (L/ha)</label>
-            <input type="number" step="0.1" min="0" placeholder="0.0" {...register('fertilizante_dosis_lt_ha')} className={field} />
-          </div>
-        </div>
-      )}
+      {tipo === 'goteo' && conFertilizante && <FertilizantesEditor rows={ferts} onChange={setFerts} />}
 
       {submitError && (
         <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md">{submitError}</p>
