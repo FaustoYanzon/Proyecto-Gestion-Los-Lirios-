@@ -4,9 +4,9 @@ tags: [sistema, modelo-datos]
 
 # Modelo de Datos
 
-> ⚠️ Generado automáticamente por `scripts/generate_modelo_datos.py` el 2026-11-19 desde el esquema real de producción. **No editar a mano** -- correr el script de nuevo después de cualquier migración de Alembic.
+> ⚠️ Generado automáticamente por `scripts/generate_modelo_datos.py` el 2026-12-03 desde el esquema real de producción. **No editar a mano** -- correr el script de nuevo después de cualquier migración de Alembic.
 
-**55 tablas** · **9 vistas** · **41 enums** · **109 relaciones**
+**56 tablas** · **9 vistas** · **41 enums** · **114 relaciones**
 
 ## Panorama general
 
@@ -17,102 +17,107 @@ erDiagram
     users ||--o{ alertas_descartadas : ""
     users ||--o{ analisis_calidad : ""
     parcelas ||--o{ analisis_calidad : ""
-    parcelas ||--o{ bines_pasa : ""
     lotes_pasa ||--o{ bines_pasa : ""
+    parcelas ||--o{ bines_pasa : ""
     users ||--o{ ciclos_campana : ""
     parcelas ||--o{ ciclos_campana : ""
-    lotes_importacion_arca ||--o{ comprobantes_arca_importados : ""
     users ||--o{ comprobantes_arca_importados : ""
-    egresos ||--o{ comprobantes_arca_importados : ""
+    lotes_importacion_arca ||--o{ comprobantes_arca_importados : ""
     ingresos ||--o{ comprobantes_arca_importados : ""
+    egresos ||--o{ comprobantes_arca_importados : ""
     users ||--o{ comprobantes_bodega : ""
     remitos ||--o{ comprobantes_bodega : ""
     documentos_alfalfa ||--o{ documento_alfalfa_lineas : ""
     users ||--o{ documentos_alfalfa : ""
-    parcelas ||--o{ documentos_alfalfa : ""
-    depositos ||--o{ documentos_alfalfa : ""
     compradores ||--o{ documentos_alfalfa : ""
+    depositos ||--o{ documentos_alfalfa : ""
+    parcelas ||--o{ documentos_alfalfa : ""
     parcelas ||--o{ egresos : ""
     users ||--o{ egresos : ""
-    parcelas ||--o{ enlaces_publicos_trazabilidad : ""
     users ||--o{ enlaces_publicos_trazabilidad : ""
+    parcelas ||--o{ enlaces_publicos_trazabilidad : ""
     users ||--o{ estados_variedad_campana : ""
-    parcelas ||--o{ fotos_parcela : ""
     users ||--o{ fotos_parcela : ""
-    registros_fitosanitarios ||--o{ fotos_registros_fitosanitarios : ""
+    parcelas ||--o{ fotos_parcela : ""
     users ||--o{ fotos_registros_fitosanitarios : ""
     ordenes_aplicacion_valvulas ||--o{ fotos_registros_fitosanitarios : ""
+    registros_fitosanitarios ||--o{ fotos_registros_fitosanitarios : ""
     users ||--o{ ingresos : ""
-    registros_cosecha ||--o{ ingresos_pasero : ""
     users ||--o{ ingresos_pasero : ""
+    parcelas ||--o{ ingresos_pasero : ""
+    registros_cosecha ||--o{ ingresos_pasero : ""
     ubicaciones_pasero ||--o{ ingresos_pasero : ""
     productores ||--o{ ingresos_pasero : ""
-    parcelas ||--o{ ingresos_pasero : ""
     lotes_importacion_termografo ||--o{ lecturas_termografo : ""
     users ||--o{ lotes_importacion_arca : ""
     users ||--o{ lotes_importacion_termografo : ""
-    depositos ||--o{ lotes_pasa : ""
     users ||--o{ lotes_pasa : ""
+    depositos ||--o{ lotes_pasa : ""
     maquinaria_ordenes ||--o{ maquinaria_orden_eventos : ""
     users ||--o{ maquinaria_orden_eventos : ""
-    maquinaria_ordenes ||--o{ maquinaria_orden_fotos : ""
     users ||--o{ maquinaria_orden_fotos : ""
+    maquinaria_ordenes ||--o{ maquinaria_orden_fotos : ""
     maquinas ||--o{ maquinaria_ordenes : ""
     users ||--o{ maquinaria_ordenes : ""
-    egresos ||--o{ maquinaria_pagos : ""
     maquinaria_ordenes ||--o{ maquinaria_pagos : ""
+    egresos ||--o{ maquinaria_pagos : ""
     users ||--o{ maquinaria_pagos : ""
-    users ||--o{ maquinaria_presupuestos : ""
     maquinaria_ordenes ||--o{ maquinaria_presupuestos : ""
-    egresos ||--o{ mensajes_whatsapp_pendientes : ""
+    users ||--o{ maquinaria_presupuestos : ""
     users ||--o{ mensajes_whatsapp_pendientes : ""
+    egresos ||--o{ mensajes_whatsapp_pendientes : ""
     users ||--o{ metas_produccion : ""
     parcelas ||--o{ metas_produccion : ""
+    registros_fitosanitarios ||--o{ movimientos_stock : ""
     insumos ||--o{ movimientos_stock : ""
     users ||--o{ movimientos_stock : ""
-    registros_fitosanitarios ||--o{ movimientos_stock : ""
+    riego_fertilizantes ||--o{ movimientos_stock : ""
+    maquinas ||--o{ movimientos_stock : ""
     users ||--o{ ordenes_aplicacion : ""
-    insumos ||--o{ ordenes_aplicacion_insumos : ""
     ordenes_aplicacion ||--o{ ordenes_aplicacion_insumos : ""
+    insumos ||--o{ ordenes_aplicacion_insumos : ""
     registros_fitosanitarios ||--o{ ordenes_aplicacion_parcelas : ""
-    ordenes_aplicacion ||--o{ ordenes_aplicacion_parcelas : ""
     parcelas ||--o{ ordenes_aplicacion_parcelas : ""
-    valvulas ||--o{ ordenes_aplicacion_valvulas : ""
+    ordenes_aplicacion ||--o{ ordenes_aplicacion_parcelas : ""
     trabajadores ||--o{ ordenes_aplicacion_valvulas : ""
-    registros_fitosanitarios ||--o{ ordenes_aplicacion_valvulas : ""
     ordenes_aplicacion_parcelas ||--o{ ordenes_aplicacion_valvulas : ""
+    valvulas ||--o{ ordenes_aplicacion_valvulas : ""
     users ||--o{ ordenes_aplicacion_valvulas : ""
+    registros_fitosanitarios ||--o{ ordenes_aplicacion_valvulas : ""
     users ||--o{ planes_fitosanitarios : ""
     insumos ||--o{ planes_fitosanitarios : ""
-    parcelas ||--o{ precios_tarea : ""
     users ||--o{ precios_tarea : ""
+    parcelas ||--o{ precios_tarea : ""
     users ||--o{ presupuestos : ""
     users ||--o{ push_tokens : ""
-    productores ||--o{ registros_cosecha : ""
-    parcelas ||--o{ registros_cosecha : ""
-    compradores ||--o{ registros_cosecha : ""
     users ||--o{ registros_cosecha : ""
-    valvulas ||--o{ registros_fitosanitarios : ""
-    ordenes_aplicacion_parcelas ||--o{ registros_fitosanitarios : ""
-    insumos ||--o{ registros_fitosanitarios : ""
+    parcelas ||--o{ registros_cosecha : ""
+    productores ||--o{ registros_cosecha : ""
+    compradores ||--o{ registros_cosecha : ""
     trabajadores ||--o{ registros_fitosanitarios : ""
-    parcelas ||--o{ registros_fitosanitarios : ""
+    insumos ||--o{ registros_fitosanitarios : ""
+    valvulas ||--o{ registros_fitosanitarios : ""
     users ||--o{ registros_fitosanitarios : ""
     ordenes_aplicacion_valvulas ||--o{ registros_fitosanitarios : ""
     ordenes_aplicacion_insumos ||--o{ registros_fitosanitarios : ""
-    parcelas ||--o{ registros_riego : ""
+    ordenes_aplicacion_parcelas ||--o{ registros_fitosanitarios : ""
+    parcelas ||--o{ registros_fitosanitarios : ""
     users ||--o{ registros_riego : ""
+    parcelas ||--o{ registros_riego : ""
     trabajadores ||--o{ registros_riego : ""
     users ||--o{ registros_trabajo : ""
     trabajadores ||--o{ registros_trabajo : ""
     parcelas ||--o{ registros_trabajo : ""
-    lotes_pasa ||--o{ remito_lineas : ""
-    remitos ||--o{ remito_lineas : ""
-    registros_cosecha ||--o{ remito_lineas : ""
     bines_pasa ||--o{ remito_lineas : ""
+    remitos ||--o{ remito_lineas : ""
+    lotes_pasa ||--o{ remito_lineas : ""
+    registros_cosecha ||--o{ remito_lineas : ""
+    compradores ||--o{ remitos : ""
     users ||--o{ remitos : ""
     parcelas ||--o{ remitos : ""
-    compradores ||--o{ remitos : ""
+    users ||--o{ riego_fertilizantes : ""
+    insumos ||--o{ riego_fertilizantes : ""
+    registros_riego ||--o{ riego_fertilizantes : ""
     users ||--o{ telefonos_usuarios_whatsapp : ""
     parcelas ||--o{ ubicaciones_pasero : ""
     trabajadores ||--o{ users : ""
@@ -266,18 +271,21 @@ erDiagram
     users ||--o{ estados_variedad_campana : "created_by"
     users ||--o{ metas_produccion : "created_by"
     parcelas ||--o{ metas_produccion : "parcela_id"
-    parcelas ||--o{ precios_tarea : "parcela_id"
     users ||--o{ precios_tarea : "created_by"
-    productores ||--o{ registros_cosecha : "productor_id"
-    parcelas ||--o{ registros_cosecha : "parcela_id"
-    compradores ||--o{ registros_cosecha : "comprador_id"
+    parcelas ||--o{ precios_tarea : "parcela_id"
     users ||--o{ registros_cosecha : "created_by"
-    parcelas ||--o{ registros_riego : "parcela_id"
+    parcelas ||--o{ registros_cosecha : "parcela_id"
+    productores ||--o{ registros_cosecha : "productor_id"
+    compradores ||--o{ registros_cosecha : "comprador_id"
     users ||--o{ registros_riego : "created_by"
+    parcelas ||--o{ registros_riego : "parcela_id"
     trabajadores ||--o{ registros_riego : "responsable_id"
     users ||--o{ registros_trabajo : "created_by"
     trabajadores ||--o{ registros_trabajo : "trabajador_id"
     parcelas ||--o{ registros_trabajo : "parcela_id"
+    users ||--o{ riego_fertilizantes : "created_by"
+    insumos ||--o{ riego_fertilizantes : "insumo_id"
+    registros_riego ||--o{ riego_fertilizantes : "riego_id"
     registros_trabajo {
         varchar(36) id PK
         date fecha
@@ -317,6 +325,19 @@ erDiagram
         tiporiego tipo
         integer n_valvulas_manto
         float8 litros_manto
+    }
+    riego_fertilizantes {
+        varchar(36) id PK
+        varchar(36) riego_id FK
+        varchar(36) insumo_id FK
+        numeric(10,2) dosis_lt_ha
+        numeric(8,4) superficie_ha
+        numeric(10,2) cantidad
+        timestamptz inicio
+        timestamptz fin
+        varchar(64) idempotency_key
+        varchar(36) created_by FK
+        timestamptz created_at
     }
     registros_cosecha {
         varchar(36) id PK
@@ -457,6 +478,22 @@ erDiagram
 | `n_valvulas_manto` | integer |  |  |
 | `litros_manto` | float8 |  |  |
 
+### `riego_fertilizantes`
+
+| Columna | Tipo | Null | Clave |
+|---|---|---|---|
+| `id` | varchar(36) | NOT NULL | PK |
+| `riego_id` | varchar(36) | NOT NULL | FK → `registros_riego.id` |
+| `insumo_id` | varchar(36) | NOT NULL | FK → `insumos.id` |
+| `dosis_lt_ha` | numeric(10,2) | NOT NULL |  |
+| `superficie_ha` | numeric(8,4) | NOT NULL |  |
+| `cantidad` | numeric(10,2) | NOT NULL |  |
+| `inicio` | timestamptz | NOT NULL |  |
+| `fin` | timestamptz |  |  |
+| `idempotency_key` | varchar(64) |  |  |
+| `created_by` | varchar(36) | NOT NULL | FK → `users.id` |
+| `created_at` | timestamptz | NOT NULL |  |
+
 ### `registros_cosecha`
 
 | Columna | Tipo | Null | Clave |
@@ -570,31 +607,31 @@ erDiagram
 
 ```mermaid
 erDiagram
-    parcelas ||--o{ bines_pasa : "pasero_id"
     lotes_pasa ||--o{ bines_pasa : "lote_id"
+    parcelas ||--o{ bines_pasa : "pasero_id"
     users ||--o{ comprobantes_bodega : "created_by"
     remitos ||--o{ comprobantes_bodega : "remito_id"
     documentos_alfalfa ||--o{ documento_alfalfa_lineas : "documento_id"
-    users ||--o{ documentos_alfalfa : "anulado_by"
-    parcelas ||--o{ documentos_alfalfa : "potrero_id"
-    depositos ||--o{ documentos_alfalfa : "deposito_id"
     users ||--o{ documentos_alfalfa : "created_by"
     compradores ||--o{ documentos_alfalfa : "comprador_id"
-    registros_cosecha ||--o{ ingresos_pasero : "cosecha_id"
+    depositos ||--o{ documentos_alfalfa : "deposito_id"
+    parcelas ||--o{ documentos_alfalfa : "potrero_id"
+    users ||--o{ documentos_alfalfa : "anulado_by"
     users ||--o{ ingresos_pasero : "created_by"
+    parcelas ||--o{ ingresos_pasero : "pasero_id"
+    registros_cosecha ||--o{ ingresos_pasero : "cosecha_id"
     ubicaciones_pasero ||--o{ ingresos_pasero : "ubicacion_id"
     productores ||--o{ ingresos_pasero : "productor_id"
-    parcelas ||--o{ ingresos_pasero : "pasero_id"
-    depositos ||--o{ lotes_pasa : "deposito_id"
     users ||--o{ lotes_pasa : "created_by"
-    lotes_pasa ||--o{ remito_lineas : "lote_id"
-    remitos ||--o{ remito_lineas : "remito_id"
-    registros_cosecha ||--o{ remito_lineas : "cosecha_id"
+    depositos ||--o{ lotes_pasa : "deposito_id"
     bines_pasa ||--o{ remito_lineas : "bin_id"
+    remitos ||--o{ remito_lineas : "remito_id"
+    lotes_pasa ||--o{ remito_lineas : "lote_id"
+    registros_cosecha ||--o{ remito_lineas : "cosecha_id"
+    compradores ||--o{ remitos : "comprador_id"
     users ||--o{ remitos : "created_by"
     users ||--o{ remitos : "anulado_by"
     parcelas ||--o{ remitos : "pasero_id"
-    compradores ||--o{ remitos : "comprador_id"
     parcelas ||--o{ ubicaciones_pasero : "pasero_id"
     productores {
         varchar(36) id PK
@@ -917,33 +954,35 @@ erDiagram
 
 ```mermaid
 erDiagram
-    registros_fitosanitarios ||--o{ fotos_registros_fitosanitarios : "registro_fitosanitario_id"
     users ||--o{ fotos_registros_fitosanitarios : "created_by"
     ordenes_aplicacion_valvulas ||--o{ fotos_registros_fitosanitarios : "orden_valvula_id"
+    registros_fitosanitarios ||--o{ fotos_registros_fitosanitarios : "registro_fitosanitario_id"
+    registros_fitosanitarios ||--o{ movimientos_stock : "registro_fitosanitario_id"
     insumos ||--o{ movimientos_stock : "insumo_id"
     users ||--o{ movimientos_stock : "created_by"
-    registros_fitosanitarios ||--o{ movimientos_stock : "registro_fitosanitario_id"
+    riego_fertilizantes ||--o{ movimientos_stock : "riego_fertilizante_id"
+    maquinas ||--o{ movimientos_stock : "maquina_id"
     users ||--o{ ordenes_aplicacion : "created_by"
-    insumos ||--o{ ordenes_aplicacion_insumos : "insumo_id"
     ordenes_aplicacion ||--o{ ordenes_aplicacion_insumos : "orden_id"
+    insumos ||--o{ ordenes_aplicacion_insumos : "insumo_id"
     registros_fitosanitarios ||--o{ ordenes_aplicacion_parcelas : "registro_fitosanitario_id"
-    ordenes_aplicacion ||--o{ ordenes_aplicacion_parcelas : "orden_id"
     parcelas ||--o{ ordenes_aplicacion_parcelas : "parcela_id"
-    valvulas ||--o{ ordenes_aplicacion_valvulas : "valvula_id"
+    ordenes_aplicacion ||--o{ ordenes_aplicacion_parcelas : "orden_id"
     trabajadores ||--o{ ordenes_aplicacion_valvulas : "responsable_id"
-    registros_fitosanitarios ||--o{ ordenes_aplicacion_valvulas : "registro_fitosanitario_id"
     ordenes_aplicacion_parcelas ||--o{ ordenes_aplicacion_valvulas : "orden_parcela_id"
+    valvulas ||--o{ ordenes_aplicacion_valvulas : "valvula_id"
     users ||--o{ ordenes_aplicacion_valvulas : "revisada_por"
+    registros_fitosanitarios ||--o{ ordenes_aplicacion_valvulas : "registro_fitosanitario_id"
     users ||--o{ planes_fitosanitarios : "created_by"
     insumos ||--o{ planes_fitosanitarios : "insumo_id"
-    valvulas ||--o{ registros_fitosanitarios : "valvula_id"
-    ordenes_aplicacion_parcelas ||--o{ registros_fitosanitarios : "orden_parcela_id"
-    insumos ||--o{ registros_fitosanitarios : "insumo_id"
     trabajadores ||--o{ registros_fitosanitarios : "responsable_id"
-    parcelas ||--o{ registros_fitosanitarios : "parcela_id"
+    insumos ||--o{ registros_fitosanitarios : "insumo_id"
+    valvulas ||--o{ registros_fitosanitarios : "valvula_id"
     users ||--o{ registros_fitosanitarios : "created_by"
     ordenes_aplicacion_valvulas ||--o{ registros_fitosanitarios : "orden_valvula_id"
     ordenes_aplicacion_insumos ||--o{ registros_fitosanitarios : "orden_insumo_id"
+    ordenes_aplicacion_parcelas ||--o{ registros_fitosanitarios : "orden_parcela_id"
+    parcelas ||--o{ registros_fitosanitarios : "parcela_id"
     insumos {
         varchar(36) id PK
         varchar(150) nombre
@@ -954,6 +993,7 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
         tipoinsumo tipo
+        boolean requiere_maquina
     }
     registros_fitosanitarios {
         varchar(36) id PK
@@ -1052,6 +1092,8 @@ erDiagram
         timestamptz created_at
         varchar(200) destino
         varchar(64) idempotency_key
+        varchar(36) maquina_id FK
+        varchar(36) riego_fertilizante_id FK
     }
     fotos_registros_fitosanitarios {
         varchar(36) id PK
@@ -1076,6 +1118,7 @@ erDiagram
 | `created_at` | timestamptz | NOT NULL |  |
 | `updated_at` | timestamptz | NOT NULL |  |
 | `tipo` | tipoinsumo | NOT NULL |  |
+| `requiere_maquina` | boolean | NOT NULL |  |
 
 ### `registros_fitosanitarios`
 
@@ -1195,6 +1238,8 @@ erDiagram
 | `created_at` | timestamptz | NOT NULL |  |
 | `destino` | varchar(200) |  |  |
 | `idempotency_key` | varchar(64) |  |  |
+| `maquina_id` | varchar(36) |  | FK → `maquinas.id` |
+| `riego_fertilizante_id` | varchar(36) |  | FK → `riego_fertilizantes.id` |
 
 ### `fotos_registros_fitosanitarios`
 
@@ -1211,10 +1256,10 @@ erDiagram
 
 ```mermaid
 erDiagram
-    lotes_importacion_arca ||--o{ comprobantes_arca_importados : "lote_id"
     users ||--o{ comprobantes_arca_importados : "clasificado_por"
-    egresos ||--o{ comprobantes_arca_importados : "egreso_id"
+    lotes_importacion_arca ||--o{ comprobantes_arca_importados : "lote_id"
     ingresos ||--o{ comprobantes_arca_importados : "ingreso_id"
+    egresos ||--o{ comprobantes_arca_importados : "egreso_id"
     parcelas ||--o{ egresos : "parcela_id"
     users ||--o{ egresos : "created_by"
     users ||--o{ ingresos : "created_by"
@@ -1442,12 +1487,12 @@ erDiagram
 ```mermaid
 erDiagram
     users ||--o{ alertas_descartadas : "descartada_por"
-    egresos ||--o{ mensajes_whatsapp_pendientes : "egreso_id"
     users ||--o{ mensajes_whatsapp_pendientes : "clasificado_por"
     users ||--o{ mensajes_whatsapp_pendientes : "user_id"
+    egresos ||--o{ mensajes_whatsapp_pendientes : "egreso_id"
     users ||--o{ push_tokens : "user_id"
-    users ||--o{ telefonos_usuarios_whatsapp : "created_by"
     users ||--o{ telefonos_usuarios_whatsapp : "user_id"
+    users ||--o{ telefonos_usuarios_whatsapp : "created_by"
     mensajes_whatsapp_pendientes {
         varchar(36) id PK
         varchar(100) wa_message_id
@@ -1617,15 +1662,15 @@ erDiagram
 erDiagram
     maquinaria_ordenes ||--o{ maquinaria_orden_eventos : "orden_id"
     users ||--o{ maquinaria_orden_eventos : "usuario_id"
-    maquinaria_ordenes ||--o{ maquinaria_orden_fotos : "orden_id"
     users ||--o{ maquinaria_orden_fotos : "subida_por"
+    maquinaria_ordenes ||--o{ maquinaria_orden_fotos : "orden_id"
     maquinas ||--o{ maquinaria_ordenes : "maquina_id"
     users ||--o{ maquinaria_ordenes : "reportada_por"
-    egresos ||--o{ maquinaria_pagos : "egreso_id"
     maquinaria_ordenes ||--o{ maquinaria_pagos : "orden_id"
+    egresos ||--o{ maquinaria_pagos : "egreso_id"
     users ||--o{ maquinaria_pagos : "registrado_por"
-    users ||--o{ maquinaria_presupuestos : "created_by"
     maquinaria_ordenes ||--o{ maquinaria_presupuestos : "orden_id"
+    users ||--o{ maquinaria_presupuestos : "created_by"
     users ||--o{ maquinaria_presupuestos : "resuelto_por"
     maquinas ||--o{ maquinas : "tractor_id"
     maquinas {
@@ -1794,10 +1839,10 @@ erDiagram
 
 ```mermaid
 erDiagram
-    parcelas ||--o{ enlaces_publicos_trazabilidad : "parcela_id"
     users ||--o{ enlaces_publicos_trazabilidad : "created_by"
-    parcelas ||--o{ fotos_parcela : "parcela_id"
+    parcelas ||--o{ enlaces_publicos_trazabilidad : "parcela_id"
     users ||--o{ fotos_parcela : "created_by"
+    parcelas ||--o{ fotos_parcela : "parcela_id"
     enlaces_publicos_trazabilidad {
         varchar(36) id PK
         varchar(36) parcela_id FK

@@ -37,7 +37,7 @@ DOMINIOS: dict[str, list[str]] = {
         "users", "trabajadores", "parcelas", "valvulas",
     ],
     "Producción de campo": [
-        "registros_trabajo", "registros_riego", "registros_cosecha",
+        "registros_trabajo", "registros_riego", "riego_fertilizantes", "registros_cosecha",
         "precios_tarea", "metas_produccion", "ciclos_campana",
         "estados_variedad_campana", "analisis_calidad",
     ],
