@@ -3,28 +3,14 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ClipboardCheck } from 'lucide-react'
-import { getAvance, type AvanceItem, type EstadoAvance } from '@/lib/api/planFitosanitario'
+import { getAvance, type AvanceItem } from '@/lib/api/planFitosanitario'
 import { getParcelas, VARIEDAD_LABELS } from '@/lib/api/produccion'
-import { MESES, formatNum } from '@/components/produccion/formato'
+import { MESES, formatNum, ESTADO_AVANCE_UI as ESTADO_UI, ordenCampania } from '@/components/produccion/formato'
 import { useCampanaAnio, buildCampanas, campanaToAnio } from '@/store/contextStore'
 
 // aniosAdelante=1: permite ver cumplimiento de la próxima campaña ya
 // planificada, antes de que empiece.
 const AVAILABLE_YEARS = buildCampanas(1).map(campanaToAnio)
-
-// Red = applied less than planned, green = on target (±5 %), blue = applied
-// more than planned or not planned at all. Every state also carries a text
-// label so the matrix reads without color.
-const ESTADO_UI: Record<EstadoAvance, { label: string; celda: string; chip: string }> = {
-  pendiente: { label: 'Sin aplicar', celda: 'bg-red-50 border-red-200 text-red-800', chip: 'bg-red-50 text-red-700 border border-red-200' },
-  bajo: { label: 'Por debajo', celda: 'bg-red-50 border-red-200 text-red-800', chip: 'bg-red-50 text-red-700 border border-red-200' },
-  ok: { label: 'En plan', celda: 'bg-green-50 border-green-200 text-green-800', chip: 'bg-green-50 text-green-700 border border-green-200' },
-  exceso: { label: 'De más', celda: 'bg-blue-50 border-blue-200 text-blue-800', chip: 'bg-blue-50 text-blue-700 border border-blue-200' },
-  no_planificado: { label: 'No planificado', celda: 'bg-blue-50 border-blue-200 text-blue-800', chip: 'bg-blue-50 text-blue-700 border border-blue-200' },
-}
-
-// Campaign order: May = 0 ... April = 11.
-const ordenCampania = (mes: number): number => (mes - 5 + 12) % 12
 
 interface Seleccion {
   variedad: string
