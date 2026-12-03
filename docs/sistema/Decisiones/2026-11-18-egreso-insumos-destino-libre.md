@@ -21,3 +21,11 @@ Si después de migrar alguien cargó un egreso y se vuelve a un deploy anterior,
 ## Conocido, fuera de este cambio
 - `stock_actual` se calcula en Python y se escribe como valor fijo: dos movimientos simultáneos sobre el mismo insumo podrían pisarse (anterior a este cambio). Arreglo futuro: `UPDATE ... SET stock_actual = stock_actual + :delta` o `with_for_update()`.
 - La web (`frontend/lib/api/insumos.ts`) no conoce `egreso`, `destino` ni `idempotency_key`; se agregan con el historial web.
+
+## Actualización 2026-12-03 (desplegado)
+Esta decisión queda **parcialmente reemplazada** por [[2026-12-03-insumo-maquina-y-fertirriego]]:
+- **Destino obligatorio:** deja de ser texto libre para los insumos marcados `requiere_maquina`. Esos egresos exigen `maquina_id` activa (422 si falta) y lo guardan en `movimientos_stock.maquina_id`. Para el resto de los insumos sigue valiendo el destino libre.
+- **Concurrencia:** el riesgo de `stock_actual` (read-modify-write) de la sección "Conocido" queda cubierto con lock de fila en el stock. Se resuelve en la práctica, no con el `UPDATE ... SET stock_actual = stock_actual + :delta` propuesto como arreglo de fondo.
+- **Web:** ya conoce `egreso`, `destino` e `idempotency_key`. Tiene formulario tipo → insumo → máquina/destino e historial con filtro por categoría. Falta el filtro por máquina en la UI.
+- **Pendiente sin cambio:** clasificar los destinos de texto libre de egresos antiguos por máquina o parcela.
+- **Rol:** sin cambio (encargado o superior para egresar). Regador conserva el `GET /insumos/`.
