@@ -4,7 +4,7 @@ tags: [sistema, bugs]
 
 # Bugs Conocidos
 
-> Última revisión: 2026-12-03 (riego en curso con `GET`/`PUT /riego/{id}`; antes: deuda previa de mobile y cámara en reportes — ver [[2026-11-16-camara-y-deuda-mobile]])
+> Última revisión: 2026-12-04 (riego en curso con `GET`/`PUT /riego/{id}` resuelto; antes: deuda previa de mobile y cámara en reportes — ver [[2026-11-16-camara-y-deuda-mobile]])
 
 ---
 
@@ -16,7 +16,7 @@ Ninguno al cierre del 2026-08-10 — el backup (único punto abierto desde el 08
 
 ## 🟡 Riesgos conocidos, aceptables para una prueba corta (no bloquean, documentar)
 
-- **`GET /produccion/riego/{id}` y `PUT /produccion/riego/{id}` fallan con 500 sobre un riego en curso (2026-12-03, abierto, ya existía antes del fertirriego múltiple).** `RegistroRiegoResponse` (`backend/app/schemas/produccion.py`, ~línea 203) exige `fin`, que es `NULL` mientras el riego sigue en curso, y la validación de la respuesta revienta. Las pantallas no lo disparan porque usan `GET /riego/en-curso` y `POST /riego/{id}/terminar`. Arreglo: hacer `fin` opcional en la respuesta (o devolver `RegistroRiegoEnCursoResponse` cuando `fin` es nulo) y agregar un test. Ver [[2026-12-03-insumo-maquina-fertirriego]].
+- ~~**`GET /produccion/riego/{id}` y `PUT /produccion/riego/{id}` fallan con 500 sobre un riego en curso (2026-12-03, ya existía antes del fertirriego múltiple).** `RegistroRiegoResponse` exigía `fin` y `duracion_horas`, que son `NULL` mientras el riego sigue en curso.~~ **Resuelto 2026-12-04.** `fin` y `duracion_horas` pasaron a opcionales (`None` por defecto) en `RegistroRiegoResponse` (`backend/app/schemas/produccion.py`); `RegistroRiegoCreate` sigue exigiendo `fin`. `litros_aplicados` sale 0.0 y `mm_aplicados` null mientras está en curso. Tests en `backend/tests/test_riego_en_curso_get.py`. Ver [[2026-12-03-insumo-maquina-fertirriego]].
 - **Anulación de remitos (2026-11-17), abiertos.** (a) Tras anular un FRE/BOD, PUT/DELETE de la cosecha siguen dando 409 y reenviar el despacho crea una cosecha nueva; (b) el link público firmado del PDF muestra el motivo interno; (c) reenviar un despacho con FRE/BOD anulado da un 409 engañoso. Ver [[2026-11-17-anulacion-pasa-alfalfa]].
 - **Vercel NO auto-despliega en este proyecto.** Railway sí redespliega el backend solo en cada push a `main` (y corre `alembic upgrade head`), pero el frontend se quedó pegado en un deploy de 4 días hasta que se corrió `vercel --prod` a mano el 2026-07-14 — ver [[2026-07-14-finanzas-ingresos-y-fixes-piloto]]. **Acordarse de correr `vercel --prod` (o `npx vercel --prod --yes` desde `frontend/`) después de cualquier push que toque `frontend/`.** `vercel ls` muestra el último deploy y su antigüedad si hay dudas.
 - **Rate limiting en memoria de un solo proceso** (`login_throttle.py`, slowapi): correcto mientras el deploy corra con 1 worker uvicorn (hoy así, `railway.json` no fija `--workers`). Si se escala a multi-worker, hay que respaldar con Redis.

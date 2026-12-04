@@ -92,16 +92,14 @@ export default function TrazabilidadPage() {
     queryFn: getParcelas,
     staleTime: 5 * 60_000,
   })
-  // Filtrado a parral -- dominio de la feature (carencia, cosecha, riego por
-  // válvula son todos datos de viña). Se puede ampliar a otros tipos después
-  // si hace falta trazabilidad de potreros. Orden natural: Parral 2 < Parral 10.
-  const parralesActivos = useMemo(
-    () =>
-      parcelas
-        .filter((p) => p.is_active && p.tipo === 'parral')
-        .sort((a, b) => compareParcelaNombre(a.nombre, b.nombre)),
-    [parcelas],
-  )
+  // Parrales and potreros (paseros and cabezales have no traceability data).
+  // Natural order: Parral 2 < Parral 10. Shown as two groups in the dropdown.
+  const { parralesActivos, potrerosActivos } = useMemo(() => {
+    const activas = parcelas.filter((p) => p.is_active)
+    const porTipo = (tipo: string) =>
+      activas.filter((p) => p.tipo === tipo).sort((x, y) => compareParcelaNombre(x.nombre, y.nombre))
+    return { parralesActivos: porTipo('parral'), potrerosActivos: porTipo('potrero') }
+  }, [parcelas])
   const parcelaSeleccionada = parcelas.find((p) => p.id === parcelaId)
 
   const queryClient = useQueryClient()
@@ -160,9 +158,20 @@ export default function TrazabilidadPage() {
             <label htmlFor="traz-parcela" className="block text-xs font-medium text-gray-500 mb-1">Parcela</label>
             <select id="traz-parcela" value={parcelaId} onChange={(e) => setParcelaId(e.target.value)} className={selectCls}>
               <option value="">Seleccionar...</option>
-              {parralesActivos.map((p) => (
-                <option key={p.id} value={p.id}>{formatParcelaNombreCompleto(p.nombre, p.tipo)}</option>
-              ))}
+              {parralesActivos.length > 0 && (
+                <optgroup label="Parrales">
+                  {parralesActivos.map((p) => (
+                    <option key={p.id} value={p.id}>{formatParcelaNombreCompleto(p.nombre, p.tipo)}</option>
+                  ))}
+                </optgroup>
+              )}
+              {potrerosActivos.length > 0 && (
+                <optgroup label="Potreros">
+                  {potrerosActivos.map((p) => (
+                    <option key={p.id} value={p.id}>{formatParcelaNombreCompleto(p.nombre, p.tipo)}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
           <div>

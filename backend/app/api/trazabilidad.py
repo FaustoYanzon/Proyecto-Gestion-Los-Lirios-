@@ -20,6 +20,7 @@ from app.core.limiter import limiter
 from app.core.empresa import EMPRESA_CUIT, EMPRESA_DOMICILIO, EMPRESA_RAZON_SOCIAL
 from app.core.geo import centroide_poligono
 from app.core.pdf_carta import generar_pdf_carta
+from app.services.plan_cumplimiento_carta import calcular_cumplimiento_carta
 from app.core.termografo_import import FINCA_TZ
 from app.core.variedades import VARIEDAD_DESCRIPCIONES
 from app.models.parcela import Parcela
@@ -575,6 +576,9 @@ async def carta_pdf_parcela(
     enlace = await _enlace_activo_por_rango(db, parcela_id, desde, hasta)
     publico_url = _url_publica(enlace.token) if enlace else None
 
+    # Internal-only section; the public endpoint never computes or passes it.
+    cumplimiento_plan = await calcular_cumplimiento_carta(db, parcela, desde)
+
     # xhtml2pdf/reportlab son sincronicos y CPU-bound -- correrlos inline
     # bloquearia el event loop async para todas las demas requests mientras
     # se genera el PDF. Mismo cuidado que el proyecto ya tiene con Cloudinary
@@ -583,6 +587,7 @@ async def carta_pdf_parcela(
         generar_pdf_carta,
         parcela=data.parcela,
         publico_url=publico_url,
+        cumplimiento_plan=cumplimiento_plan,
         riegos=data.riegos,
         fitosanitarios=data.fitosanitarios,
         cosechas=data.cosechas,
