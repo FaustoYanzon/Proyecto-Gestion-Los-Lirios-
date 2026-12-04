@@ -202,7 +202,10 @@ class RegistroRiegoUpdate(BaseModel):
 
 class RegistroRiegoResponse(RegistroRiegoBase):
     id: str
-    duracion_horas: float
+    # NULL while the riego is in progress (Create still requires `fin`); the
+    # litros/mm computed fields already fall back to 0.0 / None in that case.
+    fin: datetime | None = None
+    duracion_horas: float | None = None
     n_valvulas: int
     # Caudal factor of this record (1.0 goteo, 4.0 manto).
     factor_aplicado: float

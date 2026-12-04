@@ -256,6 +256,26 @@
   <div class="vacio">Sin aplicaciones fitosanitarias registradas en el período.</div>
   {% endif %}
 
+  {% if plan and not publico %}
+  <h2>Cumplimiento del plan fitosanitario · Campaña {{ plan.temporada }}/{{ plan.siguiente }}</h2>
+  {% if plan.filas %}
+  <p style="font-size: 9pt; font-weight: bold; margin: 2px 0 4px 0;">{{ plan.en_plan }} de {{ plan.planificados }} productos en plan a la fecha</p>
+  {# repeat="1" is the xhtml2pdf attribute that repeats the first row on each page #}
+  <table class="datos" repeat="1">
+    <tr><th style="width: 38%;">Producto</th><th style="width: 18%;">Plan</th><th style="width: 18%;">Aplicado</th><th style="width: 8%;">%</th><th style="width: 18%;">Estado</th></tr>
+    {% for p in plan.filas %}
+    <tr class="{{ p.row_class }}">
+      <td>{{ p.producto }}</td><td>{{ p.plan }} {{ p.unidad }}</td><td>{{ p.aplicado }} {{ p.unidad }}</td>
+      <td>{{ p.pct }}</td><td><strong>{{ p.estado_label }}</strong></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <div style="font-size: 7pt; color: #a09584; margin-bottom: 4px;">{{ plan.nota }} Tolerancia ±5 %.</div>
+  {% else %}
+  <div class="vacio">Sin plan fitosanitario cargado para esta campaña.</div>
+  {% endif %}
+  {% endif %}
+
   <h2>Cumplimiento de riego por estado de campaña</h2>
   {% if riego_por_estado %}
   <table class="datos">

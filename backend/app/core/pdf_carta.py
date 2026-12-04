@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from app.models.parcela import Parcela
     from app.models.produccion import RegistroCosecha, RegistroFitosanitario, RegistroRiego
     from app.models.trazabilidad import AnalisisCalidad, Foto
+    from app.services.plan_cumplimiento_carta import CumplimientoPlan
     from app.schemas.trazabilidad import (
         ComplianceFitosanitario,
         CumplimientoEstadoItem,
@@ -31,6 +33,48 @@ if TYPE_CHECKING:
 
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets")
 TEMPLATES_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates")
+
+PLAN_ESTADO_LABELS = {
+    "sin_aplicar": "Sin aplicar", "bajo": "Por debajo", "ok": "En plan",
+    "exceso": "De más", "no_planificado": "No planificado", "por_venir": "Por venir",
+}
+PLAN_ROW_CLASS = {
+    "sin_aplicar": "fila-incumplido", "bajo": "fila-incumplido", "ok": "fila-cumplido",
+    "exceso": "fila-pendiente", "no_planificado": "fila-pendiente", "por_venir": "",
+}
+_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def _fmt_num(v: Decimal | None, dec: int = 2) -> str:
+    return "—" if v is None else f"{v:.{dec}f}".replace(".", ",")
+
+
+def _plan_ctx(plan: CumplimientoPlan, hoy: date) -> dict:
+    """Template context of the plan section (internal carta only)."""
+    if plan.estado_campania == "pasada":
+        nota = "Campaña finalizada: plan y aplicado de los 12 meses."
+    elif plan.estado_campania == "actual":
+        nota = f"Plan contado hasta {_MESES[hoy.month - 1]} de la campaña actual; los meses siguientes aún no corresponden."
+    else:
+        nota = "Campaña futura: todavía no cuenta ningún mes del plan."
+    return {
+        "temporada": plan.temporada,
+        "siguiente": plan.temporada + 1,
+        "planificados": plan.planificados,
+        "en_plan": plan.en_plan,
+        "nota": nota,
+        "filas": [{
+            "producto": f.producto,
+            "plan": _fmt_num(f.plan),
+            "aplicado": _fmt_num(f.aplicado),
+            "unidad": f"{f.unidad}/ha" if f.unidad else "/ha",
+            "pct": "—" if f.pct is None else f"{f.pct:.0f}%",
+            "estado_label": PLAN_ESTADO_LABELS[f.estado],
+            "row_class": PLAN_ROW_CLASS[f.estado],
+        } for f in plan.filas],
+    }
+
 
 COMPLIANCE_ROW_CLASS = {
     "cumplido": "fila-cumplido", "incumplido": "fila-incumplido", "pendiente": "fila-pendiente",
@@ -75,6 +119,7 @@ def generar_pdf_carta(
     generado_por: str,
     publico: bool = False,
     publico_url: str | None = None,
+    cumplimiento_plan: CumplimientoPlan | None = None,
 ) -> bytes:
     # `publico=True`: la carta se sirve desde el enlace publico sin login, asi
     # que se omiten los datos internos (responsable de riego/fito, comprador de
@@ -164,6 +209,11 @@ def generar_pdf_carta(
             "responsable": None if publico else r.responsable,
         } for r in riegos],
         "fitosanitarios": fitosanitarios_ctx,
+        # Internal only: the public carta never renders plan data.
+        "plan": (
+            _plan_ctx(cumplimiento_plan, date.today())
+            if cumplimiento_plan is not None and not publico else None
+        ),
         "cosechas": [{
             "fecha": _fmt_fecha(c.fecha), "kg_total": c.kg_total,
             "destino_label": labels.DESTINO_LABELS.get(c.destino.value, c.destino.value),
